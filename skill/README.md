@@ -20,11 +20,12 @@ mkdir -p ~/.config/opencode/skills && cp -r /tmp/om/skill ~/.config/opencode/ski
 ## 完整手册在哪
 
 - 已 repo sync:`~/shuhe/layers/meta-st/meta-st-stm32mp/docs/shuhe-skill/SKILL.md`
+- **新板建层 / 微调 / 烧录包完整性**:同目录 `MULTIBOARD_MAP.md`(2026-11 起首选)
 - 另一层指针:`layers/meta-st/meta-st-openstlinux/docs/shuhe-skill/README.md`
 - 新电脑还没 sync:先 `repo init -u https://github.com/stm32mp9527/oe-manifest.git -b shuhe-dev -m default.xml` 再 `repo sync -j8`,然后读上面的手册路径
 
 ## 维护纪律
 
 - 手册正文改动一律去 **meta-st-stm32mp 层**对应目录改;本 stub 只维护入口信息
-- 触发词:一键部署 / shuhe 部署 / 复刻到新电脑 / 出个镜像 / 新板子适配 / 改外设 / 新增外设 / 本地改 dts
+- 触发词:一键部署 / shuhe 部署 / 复刻到新电脑 / 出个镜像 / 新板子适配 / 新板建层 / meta-mp135 / 改外设 / 新增外设 / PHY/LCD / 本地改 dts / 烧录包检查
 - 分发模式变更记录见层内 `ROLLBACK.md`
