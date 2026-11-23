@@ -1,0 +1,1 @@
+../../../../../layers/meta-st/meta-st-stm32mp/docs/shuhe-skill/HARDWARE_MAP.md
