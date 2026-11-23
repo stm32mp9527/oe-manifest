@@ -5,10 +5,20 @@
 
 ## 安装(新电脑,AI 代劳或照抄;https 失败换 ssh 协议)
 
+**首选:已经 repo sync 的机器**(`agents/` 随 manifest 仓库分发,软链接到层里手册)
+
+```bash
+cd <ROOT>            # 例如 ~/work/shuhe
+sh .repo/manifests/agents/setup.sh
+```
+
+**独立安装:只有 manifest 仓库、没有完整构建树时**
+
 ```bash
 git clone -b shuhe-dev --depth 1 https://github.com/stm32mp9527/oe-manifest.git /tmp/om
 mkdir -p ~/.config/opencode/skills && cp -r /tmp/om/skill ~/.config/opencode/skills/shuhe-ostl-deploy
 # OpenClaw:把 mkdir/cp 的目标换成 ~/.openclaw/skills/shuhe-ostl-deploy
+# 注意:独立安装只有入口 stub,完整手册仍需 repo sync 后从层里读
 ```
 
 | agent | 安装目标目录 | 触发方式 |
@@ -19,7 +29,7 @@ mkdir -p ~/.config/opencode/skills && cp -r /tmp/om/skill ~/.config/opencode/ski
 
 ## 完整手册在哪
 
-- 已 repo sync:`~/shuhe/layers/meta-st/meta-st-stm32mp/docs/shuhe-skill/SKILL.md`
+- 已 repo sync:`<ROOT>/layers/meta-st/meta-st-stm32mp/docs/shuhe-skill/SKILL.md`
 - **新板建层 / 微调 / 烧录包完整性**:同目录 `MULTIBOARD_MAP.md`(2026-11 起首选)
 - 另一层指针:`layers/meta-st/meta-st-openstlinux/docs/shuhe-skill/README.md`
 - 新电脑还没 sync:先 `repo init -u https://github.com/stm32mp9527/oe-manifest.git -b shuhe-dev -m default.xml` 再 `repo sync -j8`,然后读上面的手册路径

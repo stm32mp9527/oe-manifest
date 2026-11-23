@@ -1,0 +1,1 @@
+../../../../../layers/meta-st/meta-st-openstlinux/docs/shuhe-skill-app/CUSTOMER_PROMPT.md

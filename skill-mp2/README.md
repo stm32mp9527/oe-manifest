@@ -9,6 +9,15 @@
 
 ## 安装
 
+**首选:已经 repo sync 的机器**(`agents/` 随 manifest 仓库分发)
+
+```bash
+cd <ROOT>            # 例如 ~/work/shuhe
+sh .repo/manifests/agents/setup.sh
+```
+
+**独立安装:只有 manifest 仓库、没有完整构建树时**
+
 ```bash
 git clone -b shuhe-dev --depth 1 https://github.com/stm32mp9527/oe-manifest.git /tmp/om
 mkdir -p ~/.config/opencode/skills

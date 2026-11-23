@@ -21,7 +21,7 @@ Start with:
 
 1. `skills_core/shuhe-ostl-deploy/SKILL.md`
 2. `skills_core/shuhe-ostl-deploy/MULTIBOARD_MAP.md`
-3. `<repo>/for-dev.md` for environment, build and flash
+3. `for-dev.md` (distributed with this project) for environment, build and flash
 
 After a fresh sync, recreate the links (idempotent):
 

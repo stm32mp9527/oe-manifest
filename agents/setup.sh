@@ -26,12 +26,16 @@ for f in MULTIBOARD_MAP.md CUSTOM_MAP.md HARDWARE_MAP.md ROLLBACK.md CUSTOMER_PR
 done
 ln -sfn "../../../../../layers/meta-st/meta-st-stm32mp/docs/shuhe-skill/templates" \
   "$AGENTS/skills_core/shuhe-ostl-deploy/templates"
-ln -sfn "../../../../../layers/meta-st/meta-st-openstlinux/docs/shuhe-skill-app/APP_MAP.md" \
-  "$AGENTS/skills_app/shuhe-ostl-app/APP_MAP.md"
-ln -sfn "../../../../../layers/meta-st/meta-st-stm32mp/docs/shuhe-skill-mp2/HARDWARE_MAP.md" \
-  "$AGENTS/skills_mp2/shuhe-ostl-mp2/HARDWARE_MAP.md"
-ln -sfn "../../../../../layers/meta-st/meta-st-stm32mp/docs/shuhe-skill-mp2/CUSTOM_MAP.md" \
-  "$AGENTS/skills_mp2/shuhe-ostl-mp2/CUSTOM_MAP.md"
+for f in APP_MAP.md CUSTOMER_PROMPT.md DOCKER_VM.md TEST_RESULTS.md; do
+  ln -sfn "../../../../../layers/meta-st/meta-st-openstlinux/docs/shuhe-skill-app/$f" \
+    "$AGENTS/skills_app/shuhe-ostl-app/$f"
+done
+ln -sfn "../../../../../layers/meta-st/meta-st-openstlinux/docs/shuhe-skill-app/templates" \
+  "$AGENTS/skills_app/shuhe-ostl-app/templates"
+for f in HARDWARE_MAP.md CUSTOM_MAP.md ROLLBACK.md; do
+  ln -sfn "../../../../../layers/meta-st/meta-st-stm32mp/docs/shuhe-skill-mp2/$f" \
+    "$AGENTS/skills_mp2/shuhe-ostl-mp2/$f"
+done
 
 # Global agent discovery (one real directory per skill).
 if [ -d "$HOME/.config/opencode/skills" ]; then
