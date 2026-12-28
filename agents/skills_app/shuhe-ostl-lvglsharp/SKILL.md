@@ -4,7 +4,7 @@ description: |
   STM32MP1 OpenSTLinux（STM32MP13 系列）添加 .NET 10 图形程序 + 开机自动启动的 AI 工作手册：
   使用 LVGLSharp（https://gitee.com/IoTSharp/LVGLSharp）直写 /dev/fb0（FrameBuffer），
   以标准 Yocto layer / recipe / systemd service / image bbappend 方式集成；
-  模板自带离线 NuGet 源、字体、补丁和部署脚本，克隆/同步本仓库后可直接复现。
+  模板自带离线 NuGet 源、字体子集、补丁、部署/抓屏脚本，克隆/同步本仓库后可直接复现。
   触发词：LVGLSharp、lvglsharp、.NET 图形程序、.NET 10、dotnet 图形界面、framebuffer GUI、
   /dev/fb0 应用、开机自启动、systemd 自启、Yocto 添加 app、meta-lvglsharp、stm32mp13 界面程序、
   STM32MP135F 显示 demo、AI 给板子加 .NET 程序。
@@ -12,57 +12,83 @@ description: |
 
 # shuhe-ostl-lvglsharp — STM32MP13 + LVGLSharp .NET 图形程序 + 开机自启
 
-> 本 skill 的所有模板都在本目录 `templates/` 内，**不依赖外部 layer 文档**。
-> 适用对象：STM32MP13 板（GK_MP135 V01 opteemin、STM32MP135F V10 等有 `/dev/fb0` 的 OpenSTLinux 镜像）。
+> 所有模板都在本目录 `templates/` 内，**不依赖外部 layer 文档或 layer 里的副本**。
+> 适用：STM32MP13 系列 OpenSTLinux 板（有 `/dev/fb0` 的 16bpp RGB565 framebuffer；
+> 已实测 MP13xSIP V10 800×480 与 GK_MP135 V01 1280×720 的比例/stride 适配）。
 
 ## 0. 目标与铁律
 
 目标：用 **符合 Yocto 开发模式** 的方式，把一个 **.NET 10 + LVGLSharp** 的全屏图形程序装进板子并 **开机自动启动**：
 
 1. 必须落成 **独立 layer `meta-lvglsharp`**（`conf/layer.conf` + recipe + systemd unit + image bbappend），
-   不要在 rootfs 上手改文件冒充交付；部署可以用 `dpkg -i` 把 bitbake 产出的 `.deb` 装上板做验证。
-2. 应用必须是 **自包含 .NET 10（linux-arm）** 发布产物，放进 `/opt/lvglsharp-demo`，
+   不要在 rootfs 上手改文件冒充交付；部署可以用 `dpkg -i --force-depends` 把 bitbake 产出的 `.deb` 装上板做验证。
+2. 应用是 **自包含 .NET 10（linux-arm，ReadyToRun）** 发布产物，安装到 `/opt/lvglsharp-demo`，
    由 `lvglsharp-demo.service` 启动（`WantedBy=multi-user.target`，`Restart=always`）。
-3. 运行路径：`LVGLSHARP_LINUX_HOST=fb` 直写 `/dev/fb0`；不依赖 X11 / Wayland / Qt / SDL / 桌面环境。
-4. 构建使用 **离线 NuGet 源**（`templates/meta-lvglsharp/.../files/nuget`），不要依赖临时在线下载；
-   构建 host 需要 .NET 10 SDK（`scripts/bootstrap-dotnet.sh` 可自动安装到 `~/.dotnet`）。
-5. 字体必须随应用打包（`assets/fonts/NotoSansSC-Regular.otf`），因为目标 rootfs 可能没有任何系统字体；
-   **NuGet 版 LVGLSharp.Core 9.5.1 的托管字形绘制有 Y 原点 bug（会画成空白/小点）**，
-   模板 `files/nuget/lvglsharp.core.9.5.1.nupkg` 已用 `files/patches/lvglsharp-core-font-origin.patch` 修复并重打包，
-   不要用 nuget.org 原包覆盖它。
-6. 不要为了本功能改 kernel / U-Boot / TF-A / OP-TEE / DTS / pinctrl / 分区；
-   如果板子没有 `/dev/fb0`（例如只有 DRM/Weston），先停下来说明需要 framebuffer 或改用 Wayland/SDL 方案，不要强跑。
-7. 必须上板验证：`systemctl is-active` + 进程 + `/dev/fb0` 非空 + **重启后仍自启**。
+3. 直接写 `/dev/fb0`（RGB565，按 `stride` 逐行拷贝），不依赖 X11 / Wayland / Qt / SDL / 桌面环境。
+4. 构建使用 **离线 NuGet 源**（`templates/.../files/nuget/`），不依赖在线下载；
+   构建 host 需要 .NET 10 SDK（`scripts/bootstrap-dotnet.sh` 可自动装到 `~/.dotnet`）。
+5. **必须使用模板里的 `FbDevView.cs`，不要用 `LVGLSharp.Runtime.Linux.FrameBufferView`**：
+   `LVGLSharp.Native 9.5.1` 的 `liblvgl.so` 内置堆只有 64 KiB（`LV_MEM_SIZE`），
+   而 LVGL fbdev 驱动要 `lv_malloc` 一块 60 行绘制缓冲（800 宽 RGB565 = 96 KiB > 64 KiB），
+   分配失败后 LVGL 的 `LV_ASSERT_HANDLER` 在 `while(1)` 死循环 → 进程 100% CPU、fb0 不刷新。
+   模板的 `FbDevView` 用 `NativeMemory` 分配 64 行缓冲 + LVGL 公共 display API（PARTIAL 模式）绕开该问题。
+6. 字体：不要直接加载 8.1MB 全量 NotoSansSC 给每个字号各建一个 `SixLaborsFontManager`
+   （11 个字号 × 8.1MB 会把 256MB 内存的板子打爆并反复读 eMMC 2.6GB thrash）。
+   模板的 `assets/fonts/NotoSansSC-Regular.otf` 是按 C# 源码用到的字符生成的 **~46KB 子集**；
+   全量字体留在 `files/fonts-src/NotoSansSC-Regular.otf`，改完中文文案后跑 `scripts/subset-font.sh` 重新生成。
+7. **NuGet 版 `LVGLSharp.Core 9.5.1` 的托管字形绘制有 Y 原点 bug（文字空白/小点）**：
+   离线 feed 里的 `lvglsharp.core.9.5.1.nupkg` 已在 **9.5.1 原始源码（tag v9.5.1.0 / commit
+   `fd0a90469352fe789be5e3d5a9aedb027ee2599b`）** 上打 `files/patches/lvglsharp-core-font-origin.patch`
+   并重编/重打包，不要用 nuget.org 原包覆盖。
+   **重编 Core 时必须用该 9.5.1 源码及同版本 Interop**；用 master 源码重编的 Core 混进 9.5.1
+   运行时会因 Interop 结构体/ABI 不一致导致运行期间歇 SIGILL/SEGV（在 libclrjit/libcoreclr 里，
+   开机 10–60s 内随机崩溃）——这是踩过的坑，不要用 master 重编的 Core。
+8. 不要为了本功能改 kernel / U-Boot / TF-A / OP-TEE / DTS / pinctrl / 分区；
+   如果板子没有 `/dev/fb0`（只有 DRM/Weston，如 STM32MP135F-DK），先停下来说明需要 framebuffer 或 Wayland/SDL 方案，不要强跑。
+9. MP13xSIP V10 的 `/usr/bin/v10-early-init` 会在 `/dev/fb0` 上拉一个旧 `mp13-dashboard`；
+   模板 service 已加 `ExecStartPre=-/usr/bin/v10-dashboard-stop`（创建 `/dev/v10-dashboard.stop` 并停旧 dashboard，
+   普通 OpenSTLinux 镜像无此文件时自动忽略），保证开机后由 LVGLSharp 接管屏幕。
+10. 必须上板验证：`systemctl is-active/is-enabled` + 进程 + `/dev/fb0` 抓屏 PNG + **重启后仍自启**。
 
 ## 1. 环境与路径（先发现，不要硬编码）
 
 - 工作区：`<ROOT>` = 含 `.repo/` 与 `layers/` 的目录，容器内通常是 `/home/ubuntu/work/shuhe`。
 - 构建目录：`<BUILD>` = `<ROOT>/build-openstlinuxweston-stm32mp13-disco-test`（或含 `conf/local.conf` 的构建目录）。
-- 容器：`ssh shuhe` → `docker exec -it ubuntu2404 bash -c 'su - ubuntu'`；所有构建在容器内 `ubuntu` 用户完成。
-- 板子：默认 `BOARD_HOST=root@10.10.2.95`（GK MP135 opteemin，`/dev/fb0` 1280×720 RGB565，dropbear/root 登录）；
-  可用 `BOARD_HOST=root@<ip>` 覆盖（V10 800×480 同样适配）。
-- 脚本位置：本 skill 的 `templates/scripts/`，它们会自动推导 `YOCTO_ROOT`/`BUILD_DIR`，也支持显式 `export`。
-- 构建 host 的 .NET 10 SDK：默认 `DOTNET_ROOT=$HOME/.dotnet`，由 `bootstrap-dotnet.sh` 安装；
-  recipe 通过 `LVGLSHARP_DOTNET`（默认 `$DOTNET_ROOT/dotnet`）调用，不修改全局 `HOSTTOOLS`。
+- 容器：`ssh shuhe` → `docker exec -it ubuntu2404 bash -c 'su - ubuntu'`；构建在容器内 `ubuntu` 用户完成。
+- 板子：脚本默认 `BOARD_HOST=root@10.10.2.230`（当前实验室 MP13xSIP V10：root dropbear，800×480 16bpp，
+  `/dev/fb0` = stmdrmfb，`stride=1664`）。其它板子用 `BOARD_HOST=root@<ip>` 覆盖。
+  - 该 V10 板原生地址是 `10.0.1.102/24`；实验网 10.10.2.0/24 上已在
+    `/etc/systemd/network/81-wired-end1.network` 增加 `Address=10.10.2.230/24` 以便 PC 直连和重启后 ssh。
+    新板/新环境请按实际 IP 设置 `BOARD_HOST`，不要假设 `.95`（该 IP 已有别的机器，冲突会时通时断）。
+- 脚本：`templates/scripts/`，自动推导 `YOCTO_ROOT`/`BUILD_DIR`，也支持显式 `export`。
+- 构建 host 的 .NET 10 SDK：`DOTNET_ROOT=$HOME/.dotnet`，`bootstrap-dotnet.sh` 检查/安装；
+  recipe 通过 `LVGLSHARP_DOTNET` 调用，**不修改全局 HOSTTOOLS**（避免触发内核/U-Boot 全量重建）。
+- 远程构建时脚本在容器里执行；`deploy.sh`/`verify.sh`/`capture.sh` 在能 ssh 到板子的机器执行
+  （本地 PC 或容器网络可达板子时）。
 
 ## 2. 一键流程（AI 直接执行）
 
 ```bash
 cd <ROOT>/.repo/manifests/agents/skills_app/shuhe-ostl-lvglsharp/templates/scripts
-./run-all.sh
-# 或分步：
+
+# 构建机（容器）内：
 ./bootstrap-dotnet.sh      # 安装/检查 .NET 10 SDK 到 ~/.dotnet
-./install-layer.sh         # 复制 templates/meta-lvglsharp -> <ROOT>/layers/meta-lvglsharp 并加入 bblayers.conf
-./build.sh                 # bitbake lvglsharp-demo（加深 image：./build.sh --image）
-./deploy.sh                # 把 bitbake 产出的 .deb 流式传到板子并启用/启动 systemd service
-./verify.sh --reboot       # 重启板子，验证开机自启 + 进程 + /dev/fb0 内容
+./install-layer.sh         # 复制 templates/meta-lvglsharp -> <ROOT>/layers/meta-lvglsharp 并 add-layer
+./build.sh                 # bitbake lvglsharp-demo（加 --image 同时 bitbake shuhe-test-image-core）
+
+# 能访问板子的机器：
+./deploy.sh [deb路径]      # 选最新 .deb；md5 校验上传到 /root；dpkg -i --force-depends；enable+restart
+./verify.sh [--reboot]     # 检查 service/进程/字体/journal/fb；--reboot 自动重启并等板子回来验证自启
+./capture.sh /tmp/fb.png   # 从板子 dd /dev/fb0（按真实 stride/16bpp RGB565）转 PNG 目视验证
 ```
 
-前提补充：
-- `bootstrap-dotnet.sh` 需要构建机可访问 `https://dot.net`（已有 `~/.dotnet/dotnet` 且版本 10 时会跳过）。
-- `deploy.sh` 用 `scp` 不可用时走 `ssh 'cat > /root/lvglsharp-demo.deb'`（板子 dropbear 没有 sftp-server）；
-  板子 `/tmp` 很小，必须放 `/root`。
-- `verify.sh --reboot` 通过 `ssh` 等板子重新起来（约 3–15 s），无需手动串口。
+说明：
+- `deploy.sh` 用 `ssh 'cat > /root/lvglsharp-demo.deb'`（dropbear 无 sftp-server；板 `/tmp` 小，放 `/root`），
+  上传后两端比对 md5，最多重试 3 次。
+- `verify.sh --reboot` 依赖重启后 `BOARD_HOST` 仍是同一 IP（V10 已持久化 10.10.2.230；否则请用串口重新加 IP 或使用实际 IP）。
+- 开机后到首帧约 5–8s（11 个字号字体初始化 + 首帧字形栅格化，Cortex-A7 单核），随后稳态 CPU 约 10–20%。
+- 如果改了源码/字体后重新出包：先在本地/容器 `subset-font.sh`（如改了中文文案），再 `build.sh`、
+  `deploy.sh`、`verify.sh --reboot`、`capture.sh`。
 
 ## 3. 模板结构（改哪里）
 
@@ -73,17 +99,19 @@ templates/
 │   ├── recipes-apps/lvglsharp-demo/
 │   │   ├── lvglsharp-demo_1.0.bb
 │   │   └── files/
-│   │       ├── app/                  # C# 源码（改 UI 改这里）
+│   │       ├── app/                      # C# 源码（改 UI 改这里）
 │   │       │   ├── LvglSharpDemo.csproj
-│   │       │   ├── Program.cs
-│   │       │   ├── MainForm.cs       # 主界面 + 动态数据 + 按钮事件
-│   │       │   └── assets/fonts/NotoSansSC-Regular.otf
-│   │       ├── nuget/                # 离线 NuGet 源（含已修复字体的 LVGLSharp.Core 9.5.1）
+│   │       │   ├── Program.cs            # Initialize + UseRuntime(_ => new FbDevView())
+│   │       │   ├── FbDevView.cs          # 自定义 /dev/fb0 LVGL display（绕 64KB 堆 bug）
+│   │       │   ├── MainForm.cs           # 主界面 + 动态数据 + 按钮事件
+│   │       │   └── assets/fonts/NotoSansSC-Regular.otf   # ~46KB 字符子集
+│   │       ├── fonts-src/NotoSansSC-Regular.otf          # 8.1MB 全量源字体（重新生成子集用）
+│   │       ├── nuget/                    # 离线 NuGet 源（含修复版 LVGLSharp.Core 9.5.1）
 │   │       ├── patches/lvglsharp-core-font-origin.patch
-│   │       ├── publish-dotnet.sh     # 离线 restore + publish linux-arm 自包含（ReadyToRun）
-│   │       └── lvglsharp-demo.service
-│   └── recipes-core/images/          # shuhe-test-image-core.bbappend / shuhe-image-core.bbappend
-└── scripts/                          # bootstrap/install/build/deploy/verify/run-all
+│   │       ├── publish-dotnet.sh         # 离线 restore + publish linux-arm 自包含（ReadyToRun）
+│   │       └── lvglsharp-demo.service    # systemd unit（含 ExecStartPre v10-dashboard-stop）
+│   └── recipes-core/images/              # shuhe-test-image-core.bbappend / shuhe-image-core.bbappend
+└── scripts/                              # bootstrap/install/build/deploy/verify/capture/subset-font/run-all
 ```
 
 ### 关键 Yocto 配方点
@@ -95,60 +123,78 @@ templates/
   - `do_install` 安装到 `/opt/lvglsharp-demo` 和 `${systemd_system_unitdir}`；删除非 `linux-arm` 的 RID 库和
     `libcoreclrtraceptprovider.so`（避免 QA `file-rdeps` 要求 lttng-ust）；`chown root:root`；
   - `INHIBIT_PACKAGE_STRIP/DEBUG_SPLIT = "1"`（.NET DLL/R2R 不要被 OE objcopy 处理）；
-  - 不加 `HOSTTOOLS += dotnet`（会触发全量任务签名变化/大重建），只用 `LVGLSHARP_DOTNET`。
-- `shuhe-test-image-core.bbappend`：`IMAGE_INSTALL:append = " lvglsharp-demo"`（出镜像时自动带上）。
-- 单独验证包：`bitbake lvglsharp-demo`；验证镜像：`bitbake shuhe-test-image-core`（增量，不重编 kernel/uboot）。
+  - 不加 `HOSTTOOLS += dotnet`，只用 `LVGLSHARP_DOTNET`。
+- `shuhe-test-image-core.bbappend`：`IMAGE_INSTALL:append = " lvglsharp-demo"`（出镜像自动带上）。
+- 单独验证包：`bitbake lvglsharp-demo`；验证镜像：`bitbake shuhe-test-image-core`。
+- 本板测试过的 `.deb` 依赖是 OpenSTLinux 自带库，rootfs 的 dpkg 状态库可能不完整，
+  `deploy.sh` 用 `dpkg -i --force-depends` 使 `dpkg -l` 进入 `ii` 配置状态；真实 Yocto 镜像无需 dpkg 安装。
 
-### 应用实现要点（LVGLSharp 9.5.1 实测坑）
+### 应用实现要点（实测坑）
 
-- `LVGLSharp.Forms` 不自带 `Control.Font` → LVGL 字体映射；模板在 `Form.Load` / 循环首帧里用
-  `LvglFontHelper.ApplyManagedFont(root, fontPath, size, 72f, null, out font, out _)` 为不同字号创建
-  `SixLaborsFontManager` 并 `lv_obj_set_style_text_font` 到各 Label/Button（用反射取 `Control._lvglObjectHandle`，
-  因子控件 `Handle` 属性为 0）；`_fontManagers` 必须保持引用防 GC。
-- NuGet 原版 `LVGLSharp.Core 9.5.1` 的 `SixLaborsFontManager.GetGlyphBitmap` 用
-  `Origin = (-bbox.Left, -bbox.Top)`，ImageSharp `VerticalAlignment.Top` 下实际把字形推到画布外 → 文字空白/小点；
-  补丁改为用 `TextMeasurer.MeasureBounds` 计算 `Origin = (-inkBounds.X, -inkBounds.Y)`。补丁见
-  `files/patches/lvglsharp-core-font-origin.patch`，离线 feed 中的 Core 包已替换为修复后的 DLL。
-- 目标 rootfs 无字体且 NuGet Core 未内嵌字体 → 必须随 app 带 `NotoSansSC-Regular.otf` 并在运行时从
-  `AppContext.BaseDirectory/assets/fonts/` 加载。
-- 动态刷新必须在主循环 `OnMessageLoopIteration()` 更新，不要后台线程直推 LVGL；更新时间文字后
-  `lv_obj_invalidate(root)`；FrameBufferView 自带 `lv_tick_set_cb(Environment.TickCount)`，时钟/温度/内存会每秒刷新。
-- `Panel` 设 `EnableLvglInputEvents = false` 走被动属性应用，背景色才稳定；`BackColor` 色值在 16bpp 屏上会有 RGB565 量化。
-- `TMPDIR=/var/tmp` 写进 service（板子 `/tmp` tmpfs 很小；字体提取/临时文件需要空间）。
-- 屏幕尺寸由 `/sys/class/graphics/fb0/virtual_size` 读取，按 1280×720 基准等比缩放，兼容 800×480 V10。
+- **FbDevView 必须保留**（`Program.cs` 里 `Application.UseRuntime(_ => new FbDevView())`）：
+  - `NativeMemory.AllocZeroed(width * 2 * 64)` 作为 LVGL PARTIAL 绘制缓冲（不经过 64KB 内置堆）；
+  - `lv_display_create(800,480)` + `lv_display_set_color_format(RGB565)` + `lv_display_set_buffers(PARTIAL)` +
+    `lv_display_set_flush_cb`，flush 时按 `/sys/class/graphics/fb0/stride` 逐行 `Buffer.MemoryCopy` 到 mmap 的 `/dev/fb0`；
+  - 用 `mmap(/dev/fb0)`，不要用 `lv_linux_fbdev_set_file`（会触发 64KB 堆分配失败死循环）；
+  - 用 `lv_evdev_create(POINTER, "/dev/input/event0")` 接触摸（失败仅打印并继续）；
+  - 主循环用 `lv_tick_inc(deltaMs)` 推进 LVGL tick（不要每 5ms 走 `lv_tick_set_cb` 反向 P/Invoke，
+    减少 managed→native→managed 切换，实测更稳）；
+  - service 设 `DOTNET_TieredCompilation=0`（app 已是 ReadyToRun，禁用后台 tiered 重编译可减少
+    启动期 JIT 负担；这是性能调优，不是崩溃修复）；
+  - 打开后 `lv_obj_set_style_bg_color(lv_scr_act(), lv_color_make(4,9,16),0)`，否则根屏幕是主题白色。
+- **字号/坐标缩放**：MainForm 用 1280×720 设计坐标；`P()` 对 x/y 乘 `_scale` 加居中偏移，
+  `S()` 对宽高乘 `_scale`，`TrackFont()` 对字号也乘 `_scale`（否则 800×480 上文字溢出/被裁切）。
+- **按需局部刷新**：`OnMessageLoopIteration()` 中每秒只更新时钟（`SetLabelText` 仅在文本变化时
+  `lv_obj_invalidate`），日期比较后再刷，uptime/温度/内存每 5 秒刷一次，不做 LIVE 点闪烁；
+  每次刷新只重绘小区域，单核 CPU 约 10–20%。不要每秒 `lv_obj_invalidate(root)` 全屏重绘（会把 CPU 打满）。
+- **字体**：`LvglFontHelper.ApplyManagedFont(root, fontPath, pt, 72f, null, out font, out _)` 为不同字号建
+  `SixLaborsFontManager` 并 `lv_obj_set_style_text_font` 到 Label/Button（反射取 `Control._lvglObjectHandle`），
+  `_fontManagers` 必须持有防 GC；字体从 `AppContext.BaseDirectory/assets/fonts/NotoSansSC-Regular.otf` 加载。
+- `Panel` 设 `EnableLvglInputEvents = false` 走被动属性应用；`BackColor` 在 16bpp 屏会有 RGB565 量化。
+- `TMPDIR=/var/tmp` 写进 service（板 `/tmp` 可能是小 tmpfs）；V10 上 `/var/volatile/tmp` 约 92MB。
+- 屏幕尺寸/stride 从 sysfs 读取：`/sys/class/graphics/fb0/virtual_size`、`stride`、`bits_per_pixel`；
+  只支持 16bpp RGB565（V10 800×480 stride=1664；GK 1280×720 也兼容）。
 
 ## 4. 修改/扩展应用
 
-用户要求改界面或数据时：
-1. 编辑 `<ROOT>/layers/meta-lvglsharp/recipes-apps/lvglsharp-demo/files/app/MainForm.cs`（或 `Program.cs`）；
-   保持 `assets/fonts/NotoSansSC-Regular.otf` 的 CopyToPublishDirectory；新增 NuGet 包要同时放进 `files/nuget/`。
-2. 重新 `bitbake lvglsharp-demo`（`build.sh`）并 `deploy.sh`；如需回读镜像/给客户完整包，`build.sh --image`。
-3. 如果改了 recipe 的 `SRC_URI`/版本，确保 `bitbake -c clean lvglsharp-demo` 后再构建。
-4. 本地无板预览：可用 `LVGLSharp.Runtime.Headless` 的 `OffscreenView` 渲染 PNG（参考 `MainForm` 的布局），
-   但最终必须上板验证真正 `/dev/fb0` + 重启自启。
+1. 编辑 `templates/meta-lvglsharp/recipes-apps/lvglsharp-demo/files/app/MainForm.cs`（或 `Program.cs`/`FbDevView.cs`）。
+2. 如果新增了中文/非 ASCII 文案：在 `templates/scripts/` 跑 `./subset-font.sh` 重新生成字符子集
+   （需要 `pyftsubset`，即 python3-fonttools）；确认 `assets/fonts/NotoSansSC-Regular.otf` 变小且包含新字符。
+   新增 NuGet 包要同时放进 `files/nuget/`。
+3. 重新 `install-layer.sh`（`FORCE_LAYER=1` 可强制刷新）→ `build.sh` → `deploy.sh` → `verify.sh --reboot` →
+   `capture.sh`。改了 recipe 的 `SRC_URI`/版本后先 `bitbake -c clean lvglsharp-demo`。
+4. 无板预览可用 `LVGLSharp.Runtime.Headless` 的 `OffscreenView` 渲染 PNG，但最终必须上板验证 fb0 + 重启自启。
 
-## 5. 验收清单
+## 5. 验收清单（已实测项）
 
-- [ ] `bitbake lvglsharp-demo` 成功，产出 `.../deploy/deb/.../lvglsharp-demo_1.0-r0.1_armhf.deb`；
-- [ ] `bitbake shuhe-test-image-core` 后 manifest 包含 `lvglsharp-demo`（可选但推荐验证镜像集成）；
+- [ ] `bitbake lvglsharp-demo` 成功，产出 `.../deploy/deb/.../lvglsharp-demo_1.0-r0.*_armhf.deb`；
+- [ ] `bitbake shuhe-test-image-core` 后 manifest 包含 `lvglsharp-demo`（集成验证，可选）；
 - [ ] 板端 `systemctl is-enabled lvglsharp-demo.service` = enabled，`is-active` = active；
-- [ ] `ps w | grep lvglsharp-demo` 有进程；`journalctl -u lvglsharp-demo` 无异常退出循环；
-- [ ] `/dev/fb0` 有非零画面（`dd if=/dev/fb0 bs=4096 count=450 | md5sum` 非全零；有条件可读回 RGB565 转 PNG 目视）；
-- [ ] 重启后无需人工操作直接出现 LVGLSharp 界面（`verify.sh --reboot` 通过）；
-- [ ] 源码/层改动在 `<ROOT>/layers/meta-lvglsharp`，`bblayers.conf` 包含该层；交付记录写清 board/IP、deb 路径、验证输出。
+- [ ] `ps | grep "[l]vglsharp-demo"` 有进程；`journalctl -u lvglsharp-demo` 无异常退出循环；
+- [ ] `capture.sh` 抓出的 PNG 为预期的 800×480/1280×720 LVGLSharp 界面（中文/英文/时钟正常，非白屏）；
+- [ ] 重启后无需人工操作直接出现 LVGLSharp 界面（`verify.sh --reboot` 通过，旧 dashboard 被杀掉）；
+- [ ] 层改动在 `<ROOT>/layers/meta-lvglsharp`，`bblayers.conf` 包含该层；记录写清 board/IP、deb 路径、验证输出。
 
 ## 6. 常见故障
 
 | 现象 | 原因/处理 |
 |---|---|
-| `dotnet: not found` / `error MSB1009` | 构建机没有 .NET 10 SDK；跑 `bootstrap-dotnet.sh`，确认 `DOTNET_ROOT` 或 recipe 的 `LVGLSHARP_DOTNET` 指向 SDK 的 `dotnet` |
-| `NU1101/找不到包` | 离线 feed 缺包；确认 `files/nuget/` 完整（含 Microsoft.NETCore.App.Runtime.linux-arm、Host.linux-arm、Crossgen2.linux-x64、Microsoft.AspNetCore.App.Runtime.linux-arm、LVGLSharp.*、SixLabors.*） |
+| 进程 100% CPU、fb0 一直不刷新、停在 `lv_linux_fbdev_set_file` | `liblvgl.so` 内置堆 64KB 装不下 fbdev 60 行缓冲（96KB），`LV_ASSERT_HANDLER` 死循环；必须用模板 `FbDevView.cs`，不要用 `FrameBufferView` |
+| 启动后内存 100+MB、eMMC 狂读、几秒/几十秒卡死 | 每个字号加载 8.1MB 全量 CJK 字体导致 OOM/页缓存 thrash；改用 `subset-font.sh` 生成的 46KB 子集；`fonts-src` 只在重新生成子集时用 |
+| 800×480 界面元素错位/文字被裁 | 坐标/字号没按 `_scale` 缩放；MainForm 需用 `P/S/TrackFont` 统一缩放，根屏幕背景在 `FbDevView` 设深色 |
+| 开机仍显示 MP13 V10 旧看板（60.9C/数核智能等） | V10 `v10-early-init` 拉起旧 `mp13-dashboard`；service 的 `ExecStartPre=-/usr/bin/v10-dashboard-stop` 已处理，确认 `/dev/v10-dashboard.stop` 存在且无 `mp13-dashboard` 进程 |
+| dpkg 报缺 `libc6/libgcc1/libstdc++6` 依赖 | 板子 dpkg 状态库不完整但运行库存在；用 `dpkg -i --force-depends`（deploy.sh 已做），`dpkg -l` 显示 `ii` |
+| `dotnet: not found` / `MSB1009` | 构建机无 .NET 10 SDK；跑 `bootstrap-dotnet.sh`，确认 `DOTNET_ROOT` / recipe 的 `LVGLSHARP_DOTNET` |
+| `NU1101/找不到包` | 离线 feed 缺包；确认 `files/nuget/` 含 .NET 10 linux-arm runtime/host/crossgen2、Aspnetcore linux-arm、LVGLSharp.*、SixLabors.* |
 | 包 QA 报 `file-rdeps liblttng-ust` | `do_install:append` 删掉 `libcoreclrtraceptprovider.so` |
-| 包 QA 报 `host-user-contaminated` | `chown -R root:root`；recipe 已处理 |
-| 包 QA 报 objcopy 不认识 ARM64/x64 `.so` | 发布包自带多 RID `runtimes/`；`do_install:append` 只留 `runtimes/linux-arm` |
-| 屏幕全黑/退出 | 看 `journalctl -u lvglsharp-demo`；确认 `/dev/fb0` 存在且服务设了 `LVGLSHARP_LINUX_HOST=fb`；`TMPDIR=/var/tmp` 可写；V10 只有当 `/proc/fb` 有设备才用 fbdev，Weston-only 板需改 Wayland/SDL 方案 |
-| 文字空白/小点 | 用了 nuget.org 原版 `LVGLSharp.Core`；改用模板离线 feed 的修复版，并确认 `assets/fonts/NotoSansSC-Regular.otf` 被发布到 `/opt/lvglsharp-demo/assets/fonts/` |
-| 界面有文字但时钟/数据不刷新 | 检查 `OnMessageLoopIteration()` + `lv_obj_invalidate`；不要用后台线程直接更新 LVGL |
-| `ssh`/部署传文件卡住/17KB 断流 | 板子 dropbear 无 sftp-server、`/tmp` 很小；用 `ssh 'cat > /root/...'`，不要 `scp` 到 `/tmp` |
-| 部署后开机仍是登录提示 | 服务被 early-init agetty 覆盖：LVGLSharp 持续重绘即可盖住；确认 service 已 enable 且 `Conflicts=getty@tty1.service` 生效 |
-| 板子完全离线 | 先检查 `BOARD_HOST` IP / 网线 / 电源；不要改板端网络参数后再切 MTU/offload（可能把 SSH 弄断），需要改时用串口兜底 |
+| 包 QA 报 `host-user-contaminated` / objcopy 不认识 ARM64/x64 `.so` | recipe 已 `chown -R root:root`、只保留 `runtimes/linux-arm`、`INHIBIT_PACKAGE_STRIP/DEBUG_SPLIT=1` |
+| 屏幕全黑/退出 | 看 `journalctl -u lvglsharp-demo`；确认 `/dev/fb0` 存在且为 16bpp RGB565、`TMPDIR` 可写；Weston-only 无 fb0 的板需另做 Wayland/SDL 方案 |
+| 文字空白/小点 | 用了 nuget.org 原版 `LVGLSharp.Core`；改用离线 feed 的修复版，并确认 46KB 子集字体在 `/opt/lvglsharp-demo/assets/fonts/` |
+| 动态数据不刷新 | 在 `OnMessageLoopIteration()` 更新并 `lv_obj_invalidate` 对应控件；不要后台线程直推 LVGL；不要每 5ms sleep 的循环里每秒全屏 invalidate |
+| 运行 10–60s 后进程偶发 `status=4/ILL` 或 `11/SEGV`（core 落在 libclrjit/libcoreclr），systemd 重启后暂时正常 | 用了**用 master 源码重编的 LVGLSharp.Core 9.5.1**（与 9.5.1 Interop ABI 不一致，native 内存被写坏）；必须用 9.5.1 原源码 commit `fd0a904` 重编的 Core（离线 feed 里已替换好），不要自行用 master 重编 |
+| 时钟/uptime 每次刷新卡顿 | 单次全屏渲染在 A7 上很贵；只 invalidate 变化的 Label，降低非关键字段刷新频率 |
+| `ssh`/上传卡住或 md5 不一致 | dropbear 无 sftp-server，板 `/tmp` 小；用 `ssh 'cat > /root/...'` 并校验 md5（deploy.sh 自动重试） |
+| 板子时通时断/SSH 偶发连到别的机器 | IP 冲突（如 .95 已被别的设备占用）；用 `ip neigh` 核对 MAC（V10 为 52:30:e8:f2:97:7f），选空闲 IP（当前 .230）或走串口 |
+| 板子完全离线/串口无输出 | 先检查供电/网线，必要时重新上电；通过 USB 串口 `/dev/ttyUSB0`（115200）加临时 IP 或排障；不要乱改 MTU/ethtool offload |
+| 板子 RAM 只有 185MB、`/tmp` 是 92MB tmpfs：解压/编译大文件卡死或 OOM | 不要在板子 `/tmp` 解压 97MB 发布目录或 deb；`deploy.sh` 把 .deb 放 `/root` 且 dpkg 直接流式解到 `/opt`，验证/抓屏脚本不写大临时文件；清理 `/tmp` 后正常 |
+| dpkg 报 lzma error / deploy 后仍是旧版本 | 先确认 `md5sum /root/...deb` 与本地一致、`/tmp`、`/` 有足够空间；新版 `deploy.sh` 在 dpkg 失败时会直接退出（不再 `|| true` 掩盖）；若上传 md5 不一致会自动重试 3 次 |

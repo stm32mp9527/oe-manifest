@@ -1,23 +1,23 @@
-# LVGLSharp MP135 模板
+# LVGLSharp MP13 模板
 
 - `meta-lvglsharp/`：完整 Yocto layer
   - `recipes-apps/lvglsharp-demo/lvglsharp-demo_1.0.bb`
-  - `recipes-apps/lvglsharp-demo/files/app/`（C# .NET 10 + LVGLSharp.Forms + Runtime.Linux）
-  - `recipes-apps/lvglsharp-demo/files/nuget/`（离线 NuGet 源，含修复版 LVGLSharp.Core 9.5.1）
-  - `recipes-apps/lvglsharp-demo/files/lvglsharp-demo.service`
+  - `recipes-apps/lvglsharp-demo/files/app/`：C# .NET 10 + LVGLSharp.Forms + Runtime.Linux
+    - `FbDevView.cs`：自定义 `/dev/fb0` LVGL display（PARTIAL 模式，绕开 liblvgl 64KB 堆的 fbdev 死循环）
+    - `MainForm.cs`：1280×720 设计坐标随屏缩放、按需局部 invalidate、每 5 秒刷新慢变量
+    - `assets/fonts/NotoSansSC-Regular.otf`：~46KB 字符子集（避免 256MB 板 OOM/thrash）
+  - `recipes-apps/lvglsharp-demo/files/fonts-src/NotoSansSC-Regular.otf`：8.1MB 全量源字体
+  - `recipes-apps/lvglsharp-demo/files/nuget/`：离线 NuGet 源（含修复版 LVGLSharp.Core 9.5.1）
+  - `recipes-apps/lvglsharp-demo/files/lvglsharp-demo.service`：systemd unit（含 V10 dashboard stop）
   - `recipes-core/images/shuhe-test-image-core.bbappend`、`shuhe-image-core.bbappend`
 - `scripts/`：一键构建部署脚本
-  - `bootstrap-dotnet.sh`：安装 .NET 10 SDK 到 `~/.dotnet`（已存在则跳过）
-  - `install-layer.sh`：复制 layer 到 `<ROOT>/layers/meta-lvglsharp` 并 `bitbake-layers add-layer`
-  - `build.sh [--image]`：`bitbake lvglsharp-demo`，可选 `bitbake shuhe-test-image-core`
-  - `deploy.sh`：把 `.deb` 经 ssh stdin 传到 `/root/lvglsharp-demo.deb` 并安装/启动服务
-  - `verify.sh [--reboot]`：验证服务、进程、fb0；`--reboot` 验证重启自启
-  - `run-all.sh`：全流程（bootstrap → install → build → deploy → verify --reboot）
+  - `bootstrap-dotnet.sh` / `install-layer.sh` / `build.sh [--image]` / `deploy.sh` / `verify.sh [--reboot]` /
+    `capture.sh` / `subset-font.sh` / `run-all.sh`
 
-运行脚本的环境变量：
+环境变量：
 ```sh
-export YOCTO_ROOT=/home/ubuntu/work/shuhe        # 可选，默认自动发现
-export BUILD_DIR=...                             # 可选，默认 build-openstlinuxweston-stm32mp13-disco-test
-export DOTNET_ROOT=$HOME/.dotnet                 # 可选
-export BOARD_HOST=root@10.10.2.95                # 可选
+export YOCTO_ROOT=/home/ubuntu/work/shuhe   # 可选，默认自动发现
+export BUILD_DIR=...                        # 可选，默认 build-openstlinuxweston-stm32mp13-disco-test
+export DOTNET_ROOT=$HOME/.dotnet            # 可选
+export BOARD_HOST=root@10.10.2.230          # 可选，默认当前 V10 板；换板务必覆盖
 ```

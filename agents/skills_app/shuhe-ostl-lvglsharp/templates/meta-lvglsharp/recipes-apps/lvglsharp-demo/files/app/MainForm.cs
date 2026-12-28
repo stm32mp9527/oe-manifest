@@ -24,6 +24,7 @@ public sealed class MainForm : Form
     private static readonly FieldInfo s_lvglHandleField = typeof(Control).GetField("_lvglObjectHandle", BindingFlags.Instance | BindingFlags.NonPublic)!;
 
     private readonly float _scale;
+    private readonly float _offX, _offY;
     private readonly int _fbWidth, _fbHeight;
     private readonly Label _clockLabel = new();
     private readonly Label _dateLabel = new();
@@ -40,8 +41,6 @@ public sealed class MainForm : Form
     private readonly List<SixLaborsFontManager> _fontManagers = new();
     private bool _fontsApplied;
     private long _lastSecond = -1;
-    private long _lastBlink;
-    private bool _blinkOn = true;
     private int _clicks;
     private string _kernelText = string.Empty;
 
@@ -49,8 +48,8 @@ public sealed class MainForm : Form
     {
         (_fbWidth, _fbHeight) = ReadFrameBufferSize();
         _scale = Math.Min(_fbWidth / 1280f, _fbHeight / 720f);
-        var offX = (_fbWidth - 1280f * _scale) / 2f;
-        var offY = (_fbHeight - 720f * _scale) / 2f;
+        _offX = (_fbWidth - 1280f * _scale) / 2f;
+        _offY = (_fbHeight - 720f * _scale) / 2f;
 
         Text = "STM32MP135F LVGLSharp Demo";
         FormBorderStyle = FormBorderStyle.None;
@@ -60,83 +59,84 @@ public sealed class MainForm : Form
         Font = new Font("Noto Sans CJK SC", 14f * _scale);
         Load += (_, _) => ApplyCustomFonts();
 
+        // All coordinates below are in a 1280x720 design space and are scaled by _scale.
         // Header
         _headerAccent.BackColor = ColGreen;
         _headerAccent.EnableLvglInputEvents = false;
-        _headerAccent.Location = P(offX + 40, offY + 34, 6, 64);
+        _headerAccent.Location = P(40, 34, 6, 64);
         _headerAccent.Size = S(6, 64);
         Controls.Add(_headerAccent);
-        AddLabel("STM32MP135F  |  LVGLSharp", offX + 62, offY + 28, 640, 52, 30f, ColWhite, bold: true);
-        AddLabel("OpenSTLinux 6.6  |  .NET 10  |  LVGLSharp 9.5  |  RGB565 FrameBuffer", offX + 64, offY + 78, 760, 30, 13.5f, ColMuted);
+        AddLabel("STM32MP135F  |  LVGLSharp", 62, 28, 640, 52, 30f, ColWhite, bold: true);
+        AddLabel("OpenSTLinux 6.6  |  .NET 10  |  LVGLSharp 9.5  |  RGB565 FrameBuffer", 64, 78, 760, 30, 13.5f, ColMuted);
         _liveDot.BackColor = ColGreen;
         _liveDot.EnableLvglInputEvents = false;
-        _liveDot.Location = P(offX + 1104, offY + 46, 14, 14);
+        _liveDot.Location = P(1104, 46, 14, 14);
         _liveDot.Size = S(14, 14);
         Controls.Add(_liveDot);
         _liveLabel.Text = "LIVE";
-        _liveLabel.Location = P(offX + 1126, offY + 38, 120, 30);
+        _liveLabel.Location = P(1126, 38, 120, 30);
         _liveLabel.Size = S(120, 30);
         _liveLabel.ForeColor = ColGreen;
         Controls.Add(_liveLabel);
         TrackFont(_liveLabel, 14f);
 
-        AddPanel(offX + 40, offY + 112, 1200, 2, ColLine);
+        AddPanel(40, 112, 1200, 2, ColLine);
 
         // Top status cards
-        float cardY = offY + 136;
+        float cardY = 136;
         float cardH = 124;
         float gap = 16;
         float cardW = (1200 - gap * 3) / 4f;
-        AddStatusCard(offX + 40 + 0 * (cardW + gap), cardY, cardW, cardH, "SOC", "STM32MP135F", "Cortex-A7 650 MHz", ColGreen);
-        AddStatusCard(offX + 40 + 1 * (cardW + gap), cardY, cardW, cardH, "DISPLAY", $"{_fbWidth} x {_fbHeight}", "RGB565 | /dev/fb0", ColCyan);
-        AddStatusCard(offX + 40 + 2 * (cardW + gap), cardY, cardW, cardH, "RUNTIME", ".NET 10", "LVGLSharp 9.5.1 | ARM32", ColYellow);
-        AddStatusCard(offX + 40 + 3 * (cardW + gap), cardY, cardW, cardH, "AUTOSTART", "systemd", "lvglsharp-demo.service", ColMagenta);
+        AddStatusCard(40 + 0 * (cardW + gap), cardY, cardW, cardH, "SOC", "STM32MP135F", "Cortex-A7 650 MHz", ColGreen);
+        AddStatusCard(40 + 1 * (cardW + gap), cardY, cardW, cardH, "DISPLAY", $"{_fbWidth} x {_fbHeight}", "RGB565 | /dev/fb0", ColCyan);
+        AddStatusCard(40 + 2 * (cardW + gap), cardY, cardW, cardH, "RUNTIME", ".NET 10", "LVGLSharp 9.5.1 | ARM32", ColYellow);
+        AddStatusCard(40 + 3 * (cardW + gap), cardY, cardW, cardH, "AUTOSTART", "systemd", "lvglsharp-demo.service", ColMagenta);
 
         // Clock / uptime card
         float mainY = cardY + cardH + 18;
         float mainH = 264;
-        AddCard(offX + 40, mainY, 690, mainH, "LIVE CLOCK & UPTIME", ColCyan);
+        AddCard(40, mainY, 690, mainH, "LIVE CLOCK & UPTIME", ColCyan);
         _clockLabel.Text = "--:--:--";
-        _clockLabel.Location = P(offX + 64, mainY + 48, 420, 92);
+        _clockLabel.Location = P(64, mainY + 48, 420, 92);
         _clockLabel.Size = S(420, 92);
         _clockLabel.ForeColor = ColWhite;
         Controls.Add(_clockLabel);
         TrackFont(_clockLabel, 58f);
         _dateLabel.Text = "----";
-        _dateLabel.Location = P(offX + 68, mainY + 142, 420, 34);
+        _dateLabel.Location = P(68, mainY + 142, 420, 34);
         _dateLabel.Size = S(420, 34);
         _dateLabel.ForeColor = ColMuted;
         Controls.Add(_dateLabel);
         TrackFont(_dateLabel, 16f);
-        AddLabel("BOARD UPTIME", offX + 486, mainY + 66, 200, 26, 12f, ColDim);
+        AddLabel("BOARD UPTIME", 486, mainY + 66, 200, 26, 12f, ColDim);
         _uptimeLabel.Text = "00:00:00";
-        _uptimeLabel.Location = P(offX + 486, mainY + 92, 220, 62);
+        _uptimeLabel.Location = P(486, mainY + 92, 220, 62);
         _uptimeLabel.Size = S(220, 62);
         _uptimeLabel.ForeColor = ColGreen;
         Controls.Add(_uptimeLabel);
         TrackFont(_uptimeLabel, 34f);
-        AddPanel(offX + 64, mainY + 188, 642, 1, ColLine);
+        AddPanel(64, mainY + 188, 642, 1, ColLine);
         _clickLabel.Text = "LVGLSharp button events: 0";
-        _clickLabel.Location = P(offX + 68, mainY + 204, 420, 30);
+        _clickLabel.Location = P(68, mainY + 204, 420, 30);
         _clickLabel.Size = S(420, 30);
         _clickLabel.ForeColor = ColMuted;
         Controls.Add(_clickLabel);
         TrackFont(_clickLabel, 14f);
 
         // System monitor card
-        AddCard(offX + 748, mainY, 492, mainH, "SYSTEM MONITOR", ColGreen);
-        AddMetricRow(offX + 772, mainY + 58, "KERNEL", out _kernelLabel, ColWhite);
-        AddMetricRow(offX + 772, mainY + 106, "TEMP", out _tempLabel, ColYellow);
-        AddMetricRow(offX + 772, mainY + 154, "MEMORY", out _memLabel, ColCyan);
-        AddMetricRow(offX + 772, mainY + 202, "HOSTNAME", out Label hostLabel, ColMagenta);
+        AddCard(748, mainY, 492, mainH, "SYSTEM MONITOR", ColGreen);
+        AddMetricRow(772, mainY + 58, "KERNEL", out _kernelLabel, ColWhite);
+        AddMetricRow(772, mainY + 106, "TEMP", out _tempLabel, ColYellow);
+        AddMetricRow(772, mainY + 154, "MEMORY", out _memLabel, ColCyan);
+        AddMetricRow(772, mainY + 202, "HOSTNAME", out Label hostLabel, ColMagenta);
         hostLabel.Text = SafeHostName();
 
         // Footer card
         float footY = mainY + mainH + 18;
-        AddCard(offX + 40, footY, 1200, 112, "FRAMEBUFFER GRAPHICS | LVGLSharp.Forms + LVGL", ColMagenta);
-        AddLabel("Rendered by LVGL on /dev/fb0 without X11 / Wayland / Qt / SDL", offX + 68, footY + 54, 680, 32, 14f, ColMuted);
+        AddCard(40, footY, 1200, 112, "FRAMEBUFFER GRAPHICS | LVGLSharp.Forms + LVGL", ColMagenta);
+        AddLabel("Rendered by LVGL on /dev/fb0 without X11 / Wayland / Qt / SDL", 68, footY + 54, 680, 32, 14f, ColMuted);
         _pingButton.Text = "  SEND EVENT  ";
-        _pingButton.Location = P(offX + 940, footY + 48, 190, 46);
+        _pingButton.Location = P(940, footY + 48, 190, 46);
         _pingButton.Size = S(190, 46);
         _pingButton.BackColor = ColGreen;
         _pingButton.ForeColor = ColBg;
@@ -144,7 +144,7 @@ public sealed class MainForm : Form
         _pingButton.Click += (_, _) => OnPingClicked();
         Controls.Add(_pingButton);
         TrackFont(_pingButton, 14f);
-        AddLabel("Yocto: meta-lvglsharp", offX + 40, offY + 684, 360, 24, 11.5f, ColDim);
+        AddLabel("Yocto: meta-lvglsharp  |  中文显示 / 开机自启", 40, 684, 560, 24, 11.5f, ColDim);
 
         _kernelText = ReadText("/proc/sys/kernel/osrelease");
         if (string.IsNullOrWhiteSpace(_kernelText)) _kernelText = Environment.OSVersion.VersionString;
@@ -155,22 +155,19 @@ public sealed class MainForm : Form
     {
         if (!_fontsApplied) ApplyCustomFonts();
         long nowSec = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
-        long tick = Environment.TickCount64;
-        if (tick - _lastBlink >= 500)
-        {
-            _lastBlink = tick;
-            _blinkOn = !_blinkOn;
-            _liveDot.BackColor = _blinkOn ? ColGreen : ColCard2;
-        }
         if (nowSec == _lastSecond) return;
         _lastSecond = nowSec;
         var now = DateTime.Now;
-        _clockLabel.Text = now.ToString("HH:mm:ss", CultureInfo.InvariantCulture);
-        _dateLabel.Text = now.ToString("yyyy-MM-dd  dddd", CultureInfo.InvariantCulture);
-        _uptimeLabel.Text = FormatUptime(ReadUptimeSeconds());
-        _tempLabel.Text = ReadTemperature();
-        _memLabel.Text = ReadMemory();
-        unsafe { lv_obj_invalidate((lv_obj_t*)GetLvglHandle(this)); }
+        // Only the clock updates every second (one small dirty area); slower-changing
+        // values refresh every 5s to keep the single Cortex-A7 mostly idle.
+        SetLabelText(_clockLabel, now.ToString("HH:mm:ss", CultureInfo.InvariantCulture));
+        SetLabelText(_dateLabel, now.ToString("yyyy-MM-dd  dddd", CultureInfo.InvariantCulture));
+        if (nowSec % 5 == 0)
+        {
+            SetLabelText(_uptimeLabel, FormatUptime(ReadUptimeSeconds()));
+            SetLabelText(_tempLabel, ReadTemperature());
+            SetLabelText(_memLabel, ReadMemory());
+        }
     }
 
     private void OnPingClicked()
@@ -178,10 +175,28 @@ public sealed class MainForm : Form
         _clicks++;
         _clickLabel.Text = $"LVGLSharp button events: {_clicks}";
         _clickLabel.ForeColor = ColGreen;
+        InvalidateControl(_clickLabel);
         _liveDot.BackColor = ColGreen;
+        InvalidateControl(_liveDot);
     }
 
-    private void TrackFont(Control control, float pt) => _fontSizes[control] = pt;
+    private static void SetLabelText(Label label, string text)
+    {
+        if (string.Equals(label.Text, text, StringComparison.Ordinal)) return;
+        label.Text = text;
+        InvalidateControl(label);
+    }
+
+    private static void InvalidateControl(Control control)
+    {
+        var handle = GetLvglHandle(control);
+        if (handle != 0)
+        {
+            unsafe { lv_obj_invalidate((lv_obj_t*)handle); }
+        }
+    }
+
+    private void TrackFont(Control control, float pt) => _fontSizes[control] = pt * _scale;
     private static nint GetLvglHandle(Control control) => (nint)(s_lvglHandleField.GetValue(control) ?? 0L);
 
     private unsafe void ApplyCustomFonts()
@@ -275,7 +290,8 @@ public sealed class MainForm : Form
         Controls.Add(panel);
     }
 
-    private Point P(float x, float y, float w = 0, float h = 0) => new((int)Math.Round(x), (int)Math.Round(y));
+    private Point P(float x, float y, float w = 0, float h = 0) =>
+        new((int)Math.Round(_offX + x * _scale), (int)Math.Round(_offY + y * _scale));
     private Size S(float w, float h) => new(Math.Max(1, (int)Math.Round(w * _scale)), Math.Max(1, (int)Math.Round(h * _scale)));
     private int Scale(float v) => Math.Max(1, (int)Math.Round(v * _scale));
 

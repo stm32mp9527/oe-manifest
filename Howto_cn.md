@@ -117,3 +117,35 @@ bitbake shuhe-test-image-core
 所有定制文件已推送至 GitHub，无需任何手工复制。
 
 
+
+# Agent Skills（全部集中在 `agents/`）
+
+`repo sync` 后，所有 AI skills 位于 `.repo/manifests/agents/`（不再有根 `skill/`、`skill-app/`、`skill-mp2/`）：
+
+```bash
+sh .repo/manifests/agents/setup.sh   # 注册 agents/skills_*/* 到 ~/.config/opencode/skills/
+```
+
+| Skill | 用途 |
+|---|---|
+| `skills_core/shuhe-ostl-deploy` | OpenSTLinux/MP13 部署、构建、板卡适配 |
+| `skills_core/shuhe-ostl-build` | 新工作区全量编译 |
+| `skills_core/shuhe-gk-mp135-fastboot` | GK MP135 fastboot/Logo/板测 |
+| `skills_app/shuhe-ostl-app` | 上层 C 应用开发 |
+| `skills_app/shuhe-ostl-lvglsharp` | **LVGLSharp .NET 10 图形程序 + 开机自启（含完整 layer/离线 NuGet/脚本）** |
+| `skills_mp2/shuhe-ostl-mp2` | STM32MP2 |
+
+## 示例：给 STM32MP13 添加 .NET 图形程序 + 开机自启（LVGLSharp）
+
+```bash
+cd .repo/manifests/agents/skills_app/shuhe-ostl-lvglsharp/templates/scripts
+./bootstrap-dotnet.sh      # 构建机 .NET 10 SDK（已有则跳过）
+./install-layer.sh         # 安装 templates/meta-lvglsharp 到 <ROOT>/layers 并加入 bblayers.conf
+./build.sh                 # bitbake lvglsharp-demo（--image 可同时编 shuhe-test-image-core）
+./deploy.sh                # 上传 bitbake 产出的 .deb 到板子并 enable/restart systemd service
+./verify.sh --reboot       # 重启后检查自启、进程、journal、fb0
+./capture.sh /tmp/fb.png   # 读取 /dev/fb0 转 PNG 目视确认界面
+```
+
+当前实测板：MP13xSIP V10（`BOARD_HOST=root@10.10.2.230`，800×480 RGB565，串口 `root@mp13xsip-v10`）。
+其它板用 `BOARD_HOST=root@<ip>` 覆盖。详细坑点/原理见该 skill 的 `SKILL.md`。

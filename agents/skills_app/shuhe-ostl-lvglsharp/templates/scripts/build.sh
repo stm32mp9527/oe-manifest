@@ -10,7 +10,7 @@ set +eu
 source layers/openembedded-core/oe-init-build-env "$BUILD_DIR" >/dev/null 2>&1
 set -eu
 bitbake lvglsharp-demo
-DEB=$(find "$BUILD_DIR/tmp-glibc/deploy/deb" -name 'lvglsharp-demo_*.deb' ! -name '*-dbg*' ! -name '*-dev*' 2>/dev/null | head -n 1 || true)
+DEB=$(ls -t "$BUILD_DIR"/tmp-glibc/deploy/deb/*/lvglsharp-demo_*.deb 2>/dev/null | grep -vE -- '-(dbg|dev)' | head -n 1 || true)
 [ -n "$DEB" ] && echo "[ok] package: $DEB"
 if [ "$WANT_IMAGE" = "1" ]; then
   echo "[..] building shuhe-test-image-core (includes lvglsharp-demo via bbappend)"

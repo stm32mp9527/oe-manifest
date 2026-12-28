@@ -3,29 +3,49 @@ set -euo pipefail
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/env.sh"
 DEB="${1:-}"
 if [ -z "$DEB" ]; then
-  DEB=$(find "$BUILD_DIR/tmp-glibc/deploy/deb" -name 'lvglsharp-demo_*.deb' ! -name '*-dbg*' ! -name '*-dev*' 2>/dev/null | head -n 1)
+  DEB=$(ls -t "$BUILD_DIR"/tmp-glibc/deploy/deb/*/lvglsharp-demo_*.deb 2>/dev/null | grep -vE -- '-(dbg|dev)' | head -n 1)
 fi
 [ -f "$DEB" ] || { echo "ERROR: lvglsharp-demo .deb not found; run build.sh first" >&2; exit 1; }
-echo "[..] deploying $(basename "$DEB") to $BOARD_HOST"
-# Stream via ssh stdin to /root (board /tmp is small tmpfs, sftp-server is absent).
-ssh $SSH_OPTS "$BOARD_HOST" 'cat > /root/lvglsharp-demo.deb' < "$DEB"
+LOCAL_MD5=$(md5sum "$DEB" | awk '{print $1}')
+echo "[..] deploying $(basename "$DEB") (md5 $LOCAL_MD5) to $BOARD_HOST"
+# Board /tmp is small; dropbear may lack sftp-server, so stream via ssh stdin to /root
+# and verify the md5 end-to-end.
+REMOTE_MD5=""
+for attempt in 1 2 3; do
+  ssh $SSH_OPTS "$BOARD_HOST" 'cat > /root/lvglsharp-demo.deb' < "$DEB"
+  REMOTE_MD5=$(ssh $SSH_OPTS "$BOARD_HOST" "md5sum /root/lvglsharp-demo.deb | awk '{print \$1}'" | tr -d '\r')
+  [ "$REMOTE_MD5" = "$LOCAL_MD5" ] && break
+  echo "[warn] transfer md5 mismatch (attempt $attempt): $REMOTE_MD5 != $LOCAL_MD5"
+  sleep 1
+done
+if [ "$REMOTE_MD5" != "$LOCAL_MD5" ]; then
+  echo "ERROR: board deb md5 mismatch after 3 attempts" >&2
+  exit 1
+fi
 ssh $SSH_OPTS "$BOARD_HOST" '
 set -e
 systemctl stop lvglsharp-demo.service 2>/dev/null || true
 if command -v dpkg >/dev/null 2>&1; then
-  dpkg -i /root/lvglsharp-demo.deb
+  # Some lab rootfs have libstdc++ runtime files but an incomplete dpkg status DB;
+  # --force-depends keeps dpkg from leaving the package unconfigured in that case.
+  if ! dpkg -i --force-depends /root/lvglsharp-demo.deb; then
+    echo "ERROR: dpkg -i failed (corrupt transfer or insufficient space?)" >&2
+    exit 1
+  fi
+  [ -x /opt/lvglsharp-demo/lvglsharp-demo ] || { echo "dpkg did not install /opt/lvglsharp-demo" >&2; exit 1; }
 else
-  rm -rf /opt/lvglsharp-demo
-  mkdir -p /opt/lvglsharp-demo /tmp/lvglsharp-deb-x
-  rm -rf /tmp/lvglsharp-deb-x && mkdir -p /tmp/lvglsharp-deb-x
+  rm -rf /opt/lvglsharp-demo /tmp/lvglsharp-deb-x
+  mkdir -p /tmp/lvglsharp-deb-x
   cd /tmp/lvglsharp-deb-x
-  ar x /root/lvglsharp-demo.deb 2>/dev/null || (echo "no dpkg/ar on board" >&2; exit 1)
+  ar x /root/lvglsharp-demo.deb
   tar -xf data.tar.* -C /
 fi
+rm -f /root/lvglsharp-demo.deb
 systemctl daemon-reload
-systemctl enable lvglsharp-demo.service >/dev/null 2>&1 || true
+systemctl enable lvglsharp-demo.service >/dev/null
+systemctl reset-failed lvglsharp-demo.service 2>/dev/null || true
 systemctl restart lvglsharp-demo.service
-sleep 2
+sleep 3
 systemctl is-active lvglsharp-demo.service
 '
 echo "[ok] deployed; run verify.sh [--reboot] to validate autostart"

@@ -6,9 +6,16 @@ Conflicts=getty@tty1.service
 [Service]
 Type=simple
 WorkingDirectory=/opt/lvglsharp-demo
+# On MP13xSIP V10 boards a legacy framebuffer dashboard is spawned by
+# /usr/bin/v10-early-init. Stop it (and create /dev/v10-dashboard.stop) if present;
+# the leading '-' makes this a no-op on stock OpenSTLinux images without it.
+ExecStartPre=-/usr/bin/v10-dashboard-stop
 Environment=LVGLSHARP_LINUX_HOST=fb
 Environment=TMPDIR=/var/tmp
 Environment=DOTNET_ROOT=/opt/lvglsharp-demo
+# The app is published ReadyToRun; disabling tiered re-JIT avoids extra
+# background JIT work during warm-up and keeps CPU lower on the single A7.
+Environment=DOTNET_TieredCompilation=0
 ExecStart=/opt/lvglsharp-demo/lvglsharp-demo
 Restart=always
 RestartSec=2

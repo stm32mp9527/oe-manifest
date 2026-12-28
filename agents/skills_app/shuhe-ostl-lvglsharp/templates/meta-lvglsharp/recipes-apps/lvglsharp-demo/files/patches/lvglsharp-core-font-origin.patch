@@ -1,8 +1,6 @@
-diff --git a/src/LVGLSharp.Core/SixLaborsFontManager.cs b/src/LVGLSharp.Core/SixLaborsFontManager.cs
-index ca82f7b..0a0b9d7 100644
---- a/src/LVGLSharp.Core/SixLaborsFontManager.cs
-+++ b/src/LVGLSharp.Core/SixLaborsFontManager.cs
-@@ -234,13 +234,15 @@ namespace LVGLSharp
+--- /tmp/opencode/lvglsharp951/src/LVGLSharp.Core/SixLaborsFontManager.cs	2026-12-28 13:28:02.000000000 +0800
++++ /tmp/opencode/build951/src/LVGLSharp.Core/SixLaborsFontManager.cs	2026-12-28 13:28:38.511748344 +0800
+@@ -234,13 +234,15 @@
  
                  string characterToDraw = char.ConvertFromUtf32((int)unicodeCodePoint);
                  using var image = new Image<A8>(manager._configuration, dsc->box_w, dsc->box_h);
