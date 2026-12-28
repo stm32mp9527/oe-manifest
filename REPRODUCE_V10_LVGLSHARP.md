@@ -54,7 +54,7 @@ ssh -o BatchMode=yes -o ConnectTimeout=8 shuhe 'echo SSH_SHUHE_OK; hostname' || 
 
 ## 4. 阶段 A：在构建机上从零 clone + 构建（核心）
 
-以下命令全部在容器内 `ubuntu` 用户执行：
+以下命令全部在容器内 `ubuntu` 用户执行（如果 AI 每条命令都开新会话，请在后续命令里重新 `export WS=<上面的路径>` 和 `export YOCTO_DL_DIR=...`）：
 
 ```bash
 ssh shuhe
@@ -112,6 +112,9 @@ grep -q 'meta-lvglsharp' "$WS/build-container/conf/bblayers.conf"
 ./build.sh
 ```
 
+> 演示流程只需要构建应用包并部署到已有 base rootfs 的板子；若要从空盘生成完整系统镜像，可在同一环境执行
+> `./build.sh --image`（首次全量编译耗时很长，且需要更大磁盘）。
+
 ### 阶段 A 验收（必须看到这些结果）
 
 ```bash
@@ -133,7 +136,7 @@ bitbake -e shuhe-test-image-core 2>/dev/null | grep -E '^(MACHINE|IMAGE_INSTALL)
 ## 5. 阶段 B：部署到 V10 板（在本机能访问板子时执行）
 
 **这一段在 AI 所在的本机（能 ssh 到板子的机器）执行，不在容器里执行。**
-先在服务器把脚本和 deb 拿到本机（不需要本机提前 clone 仓库）：
+如果本机就是阶段 A 的构建机，直接 `cd "$WS"` 并执行后面 `./deploy.sh`/`./verify.sh`/`./capture.sh` 即可；否则先在服务器把脚本和 deb 拿到本机（不需要本机提前 clone 仓库）：
 
 ```bash
 # 把 <WS> 替换成阶段 A 的完整路径，例如 /home/ubuntu/work/lvgl-demo-20261228-143000
