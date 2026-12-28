@@ -48,11 +48,15 @@ sh .repo/manifests/agents/setup.sh
 ```bash
 sh .repo/manifests/agents/setup.sh
 cd .repo/manifests/agents/skills_app/shuhe-ostl-lvglsharp/templates/scripts
+./bootstrap-dotnet.sh       # 全新电脑首次安装 .NET 10 SDK 到 $HOME/.dotnet（build.sh 也会自动检查）
 ./install-layer.sh          # 默认 V10：layers/meta-mp135 + layers/meta-lvglsharp + build-container
 # GK（暂未上板验证）：BOARD_KIND=gk-mp135 ./install-layer.sh
 ./build.sh                  # bitbake lvglsharp-demo -> build-container/tmp-glibc/deploy/deb/.../*.deb
 # 仅允许复用 downloads 缓存：export YOCTO_DL_DIR=<已有 downloads 目录>；sstate/tmp 不能复用别人的
 ```
+
+全新电脑需要先安装 `repo` 和 Yocto 构建依赖（见 `../REPRODUCE_V10_LVGLSHARP.md` §3），
+`.NET 10 SDK` 由 `bootstrap-dotnet.sh`/`build.sh` 自动处理；上板部署时必须显式设置 `BOARD_HOST=root@<板子IP>`。
 
 之后 `layers/meta-mp135/conf/machine/` 里就能看到 `mp13xsip-v10-adc` / `gk-mp135-v01-opteemin`；
 `build-container/conf/local.conf` 的 `MACHINE = "mp13xsip-v10-adc"`。

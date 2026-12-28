@@ -52,8 +52,8 @@ description: |
 
 ## 1. 环境与路径（先发现，不要硬编码）
 
-- 工作区：`<ROOT>` = 含 `.repo/` 与 `layers/` 的目录，容器内通常是 `<ROOT>`。
-- 容器：`ssh shuhe` → `docker exec -it ubuntu2404 bash -c 'su - ubuntu'`；构建在容器内 `ubuntu` 用户完成。
+- 工作区：`<ROOT>` = 含 `.repo/` 与 `layers/` 的目录。
+- 构建机：任意 Linux 主机/容器（Ubuntu 22.04/24.04，建议 ≥60GB 可用磁盘；需要 `repo`、Yocto 依赖、`python3`、`.NET 10 SDK`）。**本机就是 Linux 构建机时直接在本机执行**；共享构建机/容器只是可选方式，按你自己的 SSH/容器方式进入，不要假设固定主机名、容器名或用户名。全新电脑的依赖安装见 `REPRODUCE_V10_LVGLSHARP.md` §3。
 - **板子/自建层/构建目录映射（重要，先确认再动手）**：
   - 当前工作区的自建板级层是 **`<ROOT>/layers/meta-mp135` 一个多板层**（不是两块板各一个独立 layer 目录）：
     一板一个 `conf/machine/<machine>.conf` + `recipes-bsp/board-dts/<machine>/`。
@@ -80,16 +80,17 @@ description: |
     `<build>/sstate-cache` 里从源码编译（学习/复现要求；首次构建需联网或共享 downloads）。
   - **本 skill 当前上板实测只做了 V10**；GK 尚未上板验证（GK 是 `gk-early-init`/HDMI/fastboot 流程，
     不是 V10 的 `v10-early-init`/`v10-dashboard-stop`；上 GK 前要单独处理/验证显示接管）。
-- 板子：脚本默认（`BOARD_KIND=mp13xsip-v10`）`BOARD_HOST=root@10.10.2.230`：当前实验室 V10（root dropbear，
-  800×480 16bpp，`/dev/fb0` = stmdrmfb，`stride=1664`）。其它板/板子 IP 用 `BOARD_HOST=root@<ip>` 覆盖。
-  - 该 V10 板原生地址是 `10.0.1.102/24`；实验网 10.10.2.0/24 上已在
-    `/etc/systemd/network/81-wired-end1.network` 增加 `Address=10.10.2.230/24` 以便 PC 直连和重启后 ssh。
-    新板/新环境请按实际 IP 设置 `BOARD_HOST`，不要假设 `.95`（该 IP 已有别的机器，冲突会时通时断）。
+- 板子：**脚本不预设固定板子 IP**，`deploy.sh`/`verify.sh`/`capture.sh` 前必须显式设置
+  `BOARD_HOST=root@<板子IP>`（未设置会直接报错退出）。
+  - 实验室 V10 示例：`BOARD_HOST=root@10.10.2.230`（root dropbear，800×480 16bpp，`/dev/fb0` = stmdrmfb，`stride=1664`）。
+  - 该 V10 板原生地址是 `10.0.1.102/24`；实验室网 10.10.2.0/24 上曾在板端
+    `/etc/systemd/network/81-wired-end1.network` 增加 `Address=10.10.2.230/24`。新电脑/新环境请按实际 IP 设置 `BOARD_HOST`，
+    不要假设 `.95`（该 IP 可能已有别的机器）。
 - 脚本：`templates/scripts/`，自动推导 `YOCTO_ROOT`/`BUILD_DIR`，也支持显式 `export`。
-- 构建 host 的 .NET 10 SDK：`DOTNET_ROOT=$HOME/.dotnet`，`bootstrap-dotnet.sh` 检查/安装；
-  recipe 通过 `LVGLSHARP_DOTNET` 调用，**不修改全局 HOSTTOOLS**（避免触发内核/U-Boot 全量重建）。
-- 远程构建时脚本在容器里执行；`deploy.sh`/`verify.sh`/`capture.sh` 在能 ssh 到板子的机器执行
-  （本地 PC 或容器网络可达板子时）。
+- 构建 host 的 .NET 10 SDK：默认 `DOTNET_ROOT=$HOME/.dotnet`，`bootstrap-dotnet.sh` 检查/安装（系统已有 10.x 时 `build.sh` 会自动复用）；
+  `build.sh` 缺少 SDK 时会自动调用 `bootstrap-dotnet.sh`；recipe 通过 `DOTNET_ROOT`/`LVGLSHARP_DOTNET` 调用，**不修改全局 HOSTTOOLS**（避免触发内核/U-Boot 全量重建）。
+- 构建脚本（bootstrap/install-layer/build）在 Linux 构建机执行；`deploy.sh`/`verify.sh`/`capture.sh` 在能 ssh 到板子的机器执行
+  （可以是同一台构建机，也可以是本地 PC；复制到任何目录后传 `BOARD_HOST` 和 deb 路径即可）。
 
 ## 2. 一键流程（AI 直接执行）
 
@@ -111,7 +112,8 @@ cd <ROOT>/.repo/manifests/agents/skills_app/shuhe-ostl-lvglsharp/templates/scrip
 ./install-layer.sh         # 复制 templates/meta-lvglsharp -> <ROOT>/layers/meta-lvglsharp 并 add-layer（自动备份 bblayers）
 ./build.sh                 # bitbake lvglsharp-demo（加 --image 同时 bitbake shuhe-test-image-core）
 
-# 能访问板子的机器：
+# 能访问板子的机器（BOARD_HOST 必填；换成实际 V10 IP）：
+export BOARD_HOST=root@<V10-IP>
 ./deploy.sh [deb路径]      # 选最新 .deb；md5 校验上传到 /root；dpkg -i --force-depends；enable+restart
 ./verify.sh [--reboot]     # 检查 service/进程/字体/journal/fb；--reboot 自动重启并等板子回来验证自启
 ./capture.sh ./fb0.png    # 从板子 dd /dev/fb0（按真实 stride/16bpp RGB565）转 PNG 目视验证
@@ -123,7 +125,7 @@ cd <ROOT>/.repo/manifests/agents/skills_app/shuhe-ostl-lvglsharp/templates/scrip
 说明：
 - `deploy.sh` 用 `ssh 'cat > /root/lvglsharp-demo.deb'`（dropbear 无 sftp-server；板 `/tmp` 小，放 `/root`），
   上传后两端比对 md5，最多重试 3 次。
-- `verify.sh --reboot` 依赖重启后 `BOARD_HOST` 仍是同一 IP（V10 已持久化 10.10.2.230；否则请用串口重新加 IP 或使用实际 IP）。
+- `verify.sh --reboot` 依赖重启后 `BOARD_HOST` 仍是同一 IP（若板端没有持久化该 IP，请用实际持久化 IP 或通过串口重新配置）。
 - 开机后到首帧约 5–8s（11 个字号字体初始化 + 首帧字形栅格化，Cortex-A7 单核），随后稳态 CPU 约 10–20%。
 - 如果改了源码/字体后重新出包：先在本地/容器 `subset-font.sh`（如改了中文文案），再 `build.sh`、
   `deploy.sh`、`verify.sh --reboot`、`capture.sh`。
@@ -217,6 +219,9 @@ templates/
 
 | 现象 | 原因/处理 |
 |---|---|
+| 全新电脑缺 `repo`/Yocto 依赖（`gcc`/`chrpath`/`python3-jinja2` 等） | 按 `REPRODUCE_V10_LVGLSHARP.md` §3.2 安装 Ubuntu 依赖并生成 `en_US.UTF-8` locale；不要假设共享构建机存在 |
+| `dotnet: not found` / `.NET SDK` 下载失败 | `build.sh` 会自动调用 `bootstrap-dotnet.sh`；若无法访问 `dot.net`，设置 `DOTNET_ROOT` 指向预装 .NET 10 SDK |
+| `BOARD_HOST is not set` | 部署/验证/抓屏必须显式设置 `export BOARD_HOST=root@<板子IP>`（脚本不再默认连接任何 IP） |
 | 进程 100% CPU、fb0 一直不刷新、停在 `lv_linux_fbdev_set_file` | `liblvgl.so` 内置堆 64KB 装不下 fbdev 60 行缓冲（96KB），`LV_ASSERT_HANDLER` 死循环；必须用模板 `FbDevView.cs`，不要用 `FrameBufferView` |
 | 启动后内存 100+MB、eMMC 狂读、几秒/几十秒卡死 | 每个字号加载 8.1MB 全量 CJK 字体导致 OOM/页缓存 thrash；改用 `subset-font.sh` 生成的 46KB 子集；`fonts-src` 只在重新生成子集时用 |
 | 800×480 界面元素错位/文字被裁 | 坐标/字号没按 `_scale` 缩放；MainForm 需用 `P/S/TrackFont` 统一缩放，根屏幕背景在 `FbDevView` 设深色 |

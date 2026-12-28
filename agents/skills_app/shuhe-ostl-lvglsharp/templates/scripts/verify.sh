@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/env.sh"
+require_board_host
 DO_REBOOT=0
 [ "${1:-}" = "--reboot" ] && DO_REBOOT=1
 if [ "$DO_REBOOT" = "1" ]; then

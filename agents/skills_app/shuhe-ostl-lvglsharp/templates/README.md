@@ -19,6 +19,8 @@
   - `bootstrap-dotnet.sh` / `install-layer.sh` / `build.sh [--image]` / `deploy.sh` / `verify.sh [--reboot]` /
     `capture.sh [png]` / `subset-font.sh` / `run-all.sh [build|all]`
 
+全新电脑先按 `REPRODUCE_V10_LVGLSHARP.md` §3 安装 `repo`/Yocto 依赖/`python3`；`.NET 10 SDK` 可用 `bootstrap-dotnet.sh` 自动安装。
+
 环境变量：
 ```sh
 export YOCTO_ROOT=<ROOT>   # 可选，默认自动发现
@@ -26,5 +28,5 @@ export BOARD_KIND=mp13xsip-v10              # 默认 V10 -> build-container；gk
 export BUILD_DIR=...                        # 可选，显式覆盖；脚本会校验 MACHINE
 export EXPECTED_MACHINE=mp13xsip-v10-adc    # 可选，默认随 BOARD_KIND；不匹配会报错
 export DOTNET_ROOT=$HOME/.dotnet            # 可选
-export BOARD_HOST=root@10.10.2.230          # 可选，默认当前 V10 板；换板务必覆盖
+export BOARD_HOST=root@<V10-IP>             # 必填（deploy/verify/capture 不预设 IP；实验室旧示例 10.10.2.230）
 ```

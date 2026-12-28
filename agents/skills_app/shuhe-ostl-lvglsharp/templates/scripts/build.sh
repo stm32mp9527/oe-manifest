@@ -1,9 +1,24 @@
 #!/usr/bin/env bash
 set -euo pipefail
-source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/env.sh"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+source "$SCRIPT_DIR/env.sh"
 check_machine
 WANT_IMAGE=0
 [ "${1:-}" = "--image" ] && WANT_IMAGE=1
+
+# Fresh machines may not have the .NET 10 SDK yet. Reuse a system SDK when
+# available, otherwise install it into DOTNET_ROOT via bootstrap-dotnet.sh.
+if ! "$DOTNET_ROOT/dotnet" --list-sdks 2>/dev/null | grep -q '^10\.'; then
+  SYS_DOTNET="$(command -v dotnet 2>/dev/null || true)"
+  if [ -n "$SYS_DOTNET" ] && "$SYS_DOTNET" --list-sdks 2>/dev/null | grep -q '^10\.'; then
+    DOTNET_ROOT="$(cd "$(dirname "$(readlink -f "$SYS_DOTNET")")" && pwd)"
+    export DOTNET_ROOT
+  else
+    echo "[..] .NET 10 SDK not found at $DOTNET_ROOT; running bootstrap-dotnet.sh"
+    "$SCRIPT_DIR/bootstrap-dotnet.sh"
+  fi
+fi
+
 cd "$YOCTO_ROOT"
 export PATH="$DOTNET_ROOT:$PATH"
 set +eu

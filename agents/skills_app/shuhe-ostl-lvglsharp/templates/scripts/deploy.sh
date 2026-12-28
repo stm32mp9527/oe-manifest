@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/env.sh"
+require_board_host
 DEB="${1:-}"
 if [ -z "$DEB" ]; then
   DEB=$(ls -t "$BUILD_DIR"/tmp-glibc/deploy/deb/*/lvglsharp-demo_*.deb 2>/dev/null | grep -vE -- '-(dbg|dev)' | head -n 1)

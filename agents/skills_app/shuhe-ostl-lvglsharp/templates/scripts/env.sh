@@ -30,14 +30,14 @@ case "$BOARD_KIND" in
     _DEFAULT_MACHINE="mp13xsip-v10-adc"
     _PREFERRED_BUILD="build-container"
     _FALLBACK_BUILD="build-openstlinuxweston-stm32mp13-disco-test"
-    _DEFAULT_BOARD_HOST="root@10.10.2.230"
+    _DEFAULT_BOARD_HOST=""
     _TEMPLATE_DIR="v10"
     ;;
   gk-mp135|gk|gk-mp135-v01-opteemin)
     _DEFAULT_MACHINE="gk-mp135-v01-opteemin"
     _PREFERRED_BUILD="build-openstlinuxweston-stm32mp13-disco-test"
     _FALLBACK_BUILD="build-container"
-    _DEFAULT_BOARD_HOST="root@10.10.2.101"
+    _DEFAULT_BOARD_HOST=""
     _TEMPLATE_DIR="gk"
     ;;
   generic|stm32mp13-disco-test|stm32mp13-disco|stm32mp13-disco-dk|*)
@@ -78,6 +78,14 @@ export ACTUAL_MACHINE
 export DOTNET_ROOT="${DOTNET_ROOT:-$HOME/.dotnet}"
 export BOARD_HOST="${BOARD_HOST:-$_DEFAULT_BOARD_HOST}"
 export SSH_OPTS="${SSH_OPTS:--o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=8}"
+
+require_board_host() {
+  if [ -z "${BOARD_HOST:-}" ]; then
+    echo "ERROR: BOARD_HOST is not set; pass/export it explicitly, e.g." >&2
+    echo "       BOARD_HOST=root@<board-ip> $0 ..." >&2
+    exit 1
+  fi
+}
 
 check_machine() {
   echo "[info] YOCTO_ROOT=$YOCTO_ROOT"

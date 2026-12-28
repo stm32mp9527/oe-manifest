@@ -14,8 +14,8 @@ case "$MODE" in
     "$D/bootstrap-dotnet.sh"
     "$D/install-layer.sh"
     "$D/build.sh" "$@"
-    echo "[ok] build finished. Next: on a machine that can ssh $BOARD_HOST, run:"
-    echo "     $D/deploy.sh && $D/verify.sh --reboot && $D/capture.sh ./fb0.png"
+    echo "[ok] build finished. Next: on a machine that can ssh the board, run:"
+    echo "     BOARD_HOST=root@<board-ip> $D/run-all.sh all"
     ;;
   all)
     shift || true

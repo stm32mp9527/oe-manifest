@@ -1,5 +1,5 @@
---- /home/ubuntu/work/shuhe/build-container/tmp-glibc/work-shared/mp13xsip-v10-adc/kernel-source/kernel/trace/trace.c	2026-03-05 23:03:43.000000000 +0800
-+++ /tmp/v10-kernel-fast-src/kernel/trace/trace.c	2026-12-19 12:46:28.596605883 +0800
+--- a/kernel/trace/trace.c
++++ b/kernel/trace/trace.c
 @@ -9825,17 +9825,19 @@
  
  static int __init trace_eval_init(void)

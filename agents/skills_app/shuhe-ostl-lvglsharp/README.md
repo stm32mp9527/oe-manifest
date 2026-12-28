@@ -22,9 +22,11 @@ repo sync -j8
 sh .repo/manifests/agents/setup.sh
 cd .repo/manifests/agents/skills_app/shuhe-ostl-lvglsharp/templates/scripts
 # 唯一允许复用 downloads：export YOCTO_DL_DIR=<已有 downloads 目录>
+./bootstrap-dotnet.sh # 首次安装/检查 .NET 10 SDK（$HOME/.dotnet）
 ./install-layer.sh   # 自动复制 templates/meta-mp135 和 meta-lvglsharp，创建/补齐 build-container
-./build.sh           # bitbake lvglsharp-demo（V10: MACHINE=mp13xsip-v10-adc）
-# 在能 ssh 板子的机器上（本 lab 是本地 PC，容器/远端不能直连 10.10.2.230）：
+./build.sh           # bitbake lvglsharp-demo（V10: MACHINE=mp13xsip-v10-adc；缺 SDK 时也会自动 bootstrap）
+# 在能 ssh 板子的机器上（BOARD_HOST 必填，换成你的 V10 IP）：
+export BOARD_HOST=root@<V10-IP>
 ./deploy.sh          # 把 build-container 的 deb 传到 board 并 enable/restart
 ./verify.sh --reboot
 ./capture.sh ./fb0.png
@@ -34,9 +36,12 @@ cd .repo/manifests/agents/skills_app/shuhe-ostl-lvglsharp/templates/scripts
 `templates/meta-mp135/` 随仓库分发自建层快照，`install-layer.sh` 会把它装回 `layers/meta-mp135`，
 之后才能选 `mp13xsip-v10-adc`（V10）或 `gk-mp135-v01-opteemin`（GK）。
 
-板卡/构建目录映射（当前工作区实测整理）：
+全新电脑（缺 `repo`、Yocto 依赖或 `.NET`）先看 `REPRODUCE_V10_LVGLSHARP.md` §3 的依赖安装与检查。
+
+板卡/构建目录映射：
 - **MP13xSIP V10**（本 skill 唯一上板实测的板）：`MACHINE=mp13xsip-v10-adc`，
-  构建目录 `build-container`；`BOARD_KIND=mp13xsip-v10`，默认 `BOARD_HOST=root@10.10.2.230`。
+  构建目录 `build-container`；`BOARD_KIND=mp13xsip-v10`；部署时通过 `BOARD_HOST=root@<V10-IP>` 指定板子地址
+  （实验室旧示例 `10.10.2.230`，脚本不预设默认 IP）。
 - **GK MP135 V01**：`MACHINE=gk-mp135-v01-opteemin`，共用构建目录
   `build-openstlinuxweston-stm32mp13-disco-test`（为省硬盘与 V10 的 test 构建共用）；
   `BOARD_KIND=gk-mp135`。**GK 未上板验证**，不应当当作已完成；GK 是 gk-early-init/HDMI/fastboot 流程。
@@ -44,8 +49,8 @@ cd .repo/manifests/agents/skills_app/shuhe-ostl-lvglsharp/templates/scripts
   它不在 `oe-manifest` 的 `default.xml` 里，干净 clone 只有标准 meta-st 层，构建自研板镜像需已有该层。
 - 换板请用 `BOARD_KIND`/`BUILD_DIR`/`EXPECTED_MACHINE`/`BOARD_HOST` 显式指定；脚本会校验 `MACHINE`，
   不匹配直接失败，避免把 GK 构建目录的结果装到 V10（之前踩过的错）。
-- V10 板实验网地址 `10.10.2.230` 是手工写入板端 `/etc/systemd/network/81-wired-end1.network`
-  （保留原 `10.0.1.102/24`），不是 layer 自动生成的。
+- 实验室 V10 地址 `10.10.2.230` 曾手工写入板端 `/etc/systemd/network/81-wired-end1.network`
+  （保留原 `10.0.1.102/24`），不是 layer 自动生成的；新电脑按实际可达 IP 设置 `BOARD_HOST`。
 
 演示方式（克隆/同步仓库后）：
 

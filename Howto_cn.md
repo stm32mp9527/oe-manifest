@@ -111,16 +111,20 @@ sh .repo/manifests/agents/setup.sh   # 注册 agents/skills_*/* 到 ~/.config/op
 
 ```bash
 cd .repo/manifests/agents/skills_app/shuhe-ostl-lvglsharp/templates/scripts
-./bootstrap-dotnet.sh      # 构建机 .NET 10 SDK（已有则跳过）
+./bootstrap-dotnet.sh      # 构建机 .NET 10 SDK（已有则跳过；全新电脑需联网 dot.net 或预装 SDK）
 ./install-layer.sh         # 安装模板 layer 到 <ROOT>/layers 并加入 bblayers.conf
 ./build.sh                 # bitbake lvglsharp-demo（--image 可同时编 shuhe-test-image-core）
-./deploy.sh                # 在能 ssh 板子的机器执行：上传 .deb 并 enable/restart
+# 在能 ssh 板子的机器执行（BOARD_HOST 必填，换成实际 V10 IP）：
+export BOARD_HOST=root@<V10-IP>
+./deploy.sh                # 上传 .deb 并 enable/restart
 ./verify.sh --reboot       # 重启后检查自启、进程、journal、fb0
 ./capture.sh ./fb0.png     # 读取 /dev/fb0 转 PNG 目视确认界面
 ```
 
+全新电脑（缺 `repo`、Yocto 依赖、.NET 10 SDK）请先按 `REPRODUCE_V10_LVGLSHARP.md` §3 安装/检查依赖。
+
 当前实测板：MP13xSIP V10（`MACHINE=mp13xsip-v10-adc`，构建目录 `build-container`，
-800×480 RGB565；换板时用 `BOARD_HOST=root@<板子IP>` 覆盖默认地址）。
+800×480 RGB565；脚本不预设板子 IP，部署/验证/抓屏前必须显式设置 `BOARD_HOST=root@<板子IP>`）。
 GK MP135 是另一块板（`MACHINE=gk-mp135-v01-opteemin`，共用 `build-openstlinuxweston-stm32mp13-disco-test`，
 未上板验证；用 `BOARD_KIND=gk-mp135` 切换，不要混用 `build-container`）。
 自建板级层是 `layers/meta-mp135` 多板层；干净 `oe-manifest` clone 里没有它（只有标准 ST 5 个 machine），
