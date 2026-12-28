@@ -1,0 +1,7 @@
+[Unit]
+Description=Late load GK Ethernet modules
+
+[Service]
+Type=oneshot
+ExecStart=/sbin/modprobe dwmac_stm32
+ExecStart=/sbin/udevadm settle --timeout=20

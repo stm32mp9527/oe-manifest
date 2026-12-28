@@ -1,0 +1,31 @@
+--- /home/ubuntu/work/shuhe/build-container/tmp-glibc/work-shared/mp13xsip-v10-adc/kernel-source/kernel/trace/trace.c	2026-03-05 23:03:43.000000000 +0800
++++ /tmp/v10-kernel-fast-src/kernel/trace/trace.c	2026-12-19 12:46:28.596605883 +0800
+@@ -9825,17 +9825,19 @@
+ 
+ static int __init trace_eval_init(void)
+ {
+-	INIT_WORK(&eval_map_work, eval_map_work_func);
++	/* V10 fastboot: skip >1s trace eval-map workqueue at boot. */
++	if (0) {
++		INIT_WORK(&eval_map_work, eval_map_work_func);
+ 
+-	eval_map_wq = alloc_workqueue("eval_map_wq", WQ_UNBOUND, 0);
+-	if (!eval_map_wq) {
+-		pr_err("Unable to allocate eval_map_wq\n");
+-		/* Do work here */
+-		eval_map_work_func(&eval_map_work);
+-		return -ENOMEM;
+-	}
++		eval_map_wq = alloc_workqueue("eval_map_wq", WQ_UNBOUND, 0);
++		if (!eval_map_wq) {
++			pr_err("Unable to allocate eval_map_wq\n");
++			eval_map_work_func(&eval_map_work);
++			return -ENOMEM;
++		}
+ 
+-	queue_work(eval_map_wq, &eval_map_work);
++		queue_work(eval_map_wq, &eval_map_work);
++	}
+ 	return 0;
+ }
+ 

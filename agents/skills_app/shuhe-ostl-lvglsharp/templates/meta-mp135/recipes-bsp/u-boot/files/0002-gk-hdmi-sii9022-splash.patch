@@ -1,0 +1,687 @@
+diff --git a/board/st/stm32mp1/stm32mp1.c b/board/st/stm32mp1/stm32mp1.c
+index be96faed113..bf0c2d83867 100644
+--- a/board/st/stm32mp1/stm32mp1.c
++++ b/board/st/stm32mp1/stm32mp1.c
+@@ -16,6 +16,11 @@
+ #include <env_internal.h>
+ #include <fdt_simplefb.h>
+ #include <fdt_support.h>
++#include <blk.h>
++#include <fs.h>
++#include <part.h>
++#include <splash.h>
++#include <vsprintf.h>
+ #include <g_dnl.h>
+ #include <generic-phy.h>
+ #include <hang.h>
+@@ -839,6 +844,63 @@ static void board_stm32mp15x_ev1_init(void)
+ 	bind_driver(drv, path);
+ }
+ 
++#if IS_ENABLED(CONFIG_SPLASH_SCREEN)
++static int gk_splash_load(ulong addr, loff_t *len)
++{
++	struct blk_desc *desc;
++	struct disk_partition info;
++	int part, ret;
++
++	desc = blk_get_dev("mmc", 1);
++	if (!desc)
++		return -ENODEV;
++
++	part = part_get_info_by_name(desc, "bootfs", &info);
++	if (part >= 0) {
++		ret = fs_set_blk_dev_with_part(desc, part);
++		if (!ret) {
++			ret = fs_read("/splash.bmp", addr, 0, 0, len);
++			if (!ret)
++				return 0;
++		}
++	}
++
++	/* Fallback: scan the user-area partitions for /splash.bmp. */
++	for (part = 1; part <= 12; part++) {
++		ret = fs_set_blk_dev_with_part(desc, part);
++		if (ret)
++			continue;
++		if (!fs_read("/splash.bmp", addr, 0, 0, len))
++			return 0;
++	}
++
++	return -ENOENT;
++}
++
++int splash_screen_prepare(void)
++{
++	const char *s;
++	ulong addr;
++	loff_t len;
++	int ret;
++
++	s = env_get("splashimage");
++	if (!s || !*s)
++		/* GK boot logo fallback when the stored env has no splashimage */
++		addr = CONFIG_SYS_LOAD_ADDR;
++	else
++		addr = hextoul(s, NULL);
++	if (!addr)
++		return -EINVAL;
++
++	ret = gk_splash_load(addr, &len);
++	if (ret)
++		printf("Splash: cannot load /splash.bmp (%d)\n", ret);
++
++	return ret;
++}
++#endif
++
+ /* board dependent setup after realloc */
+ int board_init(void)
+ {
+@@ -1067,6 +1129,14 @@ enum env_location env_get_location(enum env_operation op, int prio)
+ 	if (prio)
+ 		return ENVL_UNKNOWN;
+ 
++	/*
++	 * GK fastboot: always use the built-in default environment instead of
++	 * loading /u-boot-env from eMMC. This saves an MMC env read and makes
++	 * CONFIG_BOOTCOMMAND (direct ext4load + bootm) deterministic.
++	 */
++	if (IS_ENABLED(CONFIG_STM32MP13X))
++		return ENVL_NOWHERE;
++
+ 	switch (bootmode & TAMP_BOOT_DEVICE_MASK) {
+ 	case BOOT_FLASH_SD:
+ 	case BOOT_FLASH_EMMC:
+diff --git a/common/board_r.c b/common/board_r.c
+index 4aaa8940311..3423817a4cd 100644
+--- a/common/board_r.c
++++ b/common/board_r.c
+@@ -503,10 +503,13 @@ static int initr_scsi(void)
+ static int initr_net(void)
+ {
+ 	puts("Net:   ");
+-	eth_initialize();
++	/* GK fastboot: direct eMMC Linux boot needs no U-Boot network stack. */
++	if (!IS_ENABLED(CONFIG_STM32MP13X))
++		eth_initialize();
+ #if defined(CONFIG_RESET_PHY_R)
+ 	debug("Reset Ethernet PHY\n");
+-	reset_phy();
++	if (!IS_ENABLED(CONFIG_STM32MP13X))
++		reset_phy();
+ #endif
+ 	return 0;
+ }
+diff --git a/common/console.c b/common/console.c
+index 748900ac418..de079442e12 100644
+--- a/common/console.c
++++ b/common/console.c
+@@ -970,6 +970,18 @@ static bool console_update_silent(void)
+ 	if (!IS_ENABLED(CONFIG_SILENT_CONSOLE))
+ 		return false;
+ 
++	/*
++	 * GK fastboot: keep the U-Boot console silent on STM32MP13.
++	 * BL2 already prints the boot markers and draws the Logo; suppressing
++	 * the verbose U-Boot banner/MMC/bootm output avoids busy-waiting on
++	 * the 115200-baud UART for ~130 ms during boot. Panic/error visibility
++	 * is preserved in BL2 and Linux serial logs.
++	 */
++	if (IS_ENABLED(CONFIG_STM32MP13X)) {
++		gd->flags |= GD_FLG_SILENT;
++		return false;
++	}
++
+ 	if (IS_ENABLED(CONFIG_SILENT_CONSOLE_UNTIL_ENV) && !(gd->flags & GD_FLG_ENV_READY)) {
+ 		gd->flags |= GD_FLG_SILENT;
+ 		return false;
+diff --git a/common/fdt_simplefb.c b/common/fdt_simplefb.c
+index 069ced75a7f..5babc9fa3d9 100644
+--- a/common/fdt_simplefb.c
++++ b/common/fdt_simplefb.c
+@@ -54,9 +54,12 @@ int fdt_simplefb_add_node(void *blob)
+ {
+ 	static const char compat[] = "simple-framebuffer";
+ 	static const char disabled[] = "disabled";
+-	int off, ret;
++	int off, parent, ret;
+ 
+-	off = fdt_add_subnode(blob, 0, "framebuffer");
++	parent = fdt_path_offset(blob, "/chosen");
++	if (parent < 0)
++		parent = 0;
++	off = fdt_add_subnode(blob, parent, "framebuffer");
+ 	if (off < 0)
+ 		return -1;
+ 
+@@ -89,26 +92,103 @@ static int fdt_simplefb_enable_existing_node(void *blob)
+ }
+ 
+ #if IS_ENABLED(CONFIG_VIDEO)
+-int fdt_simplefb_enable_and_mem_rsv(void *blob)
++/* GK fixed framebuffer written by BL2 before U-Boot (see bl2_display.c). */
++#define GK_FB_BASE	0xc7100000UL
++#define GK_FB_WIDTH	1280U
++#define GK_FB_HEIGHT	720U
++#define GK_FB_STRIDE	(GK_FB_WIDTH * 2U)
++#define GK_FB_SIZE	(GK_FB_STRIDE * GK_FB_HEIGHT)
++
++static int gk_fdt_simplefb_configure_fixed(void *blob, int off)
+ {
+-	struct fdt_memory mem;
+-	int ret;
++	return fdt_setup_simplefb_node(blob, off, GK_FB_BASE, GK_FB_WIDTH,
++				       GK_FB_HEIGHT, GK_FB_STRIDE, "r5g6b5");
++}
+ 
+-	/* nothing to do when video is not active */
+-	if (!video_is_active())
+-		return 0;
++static int gk_fdt_simplefb_enable_existing_fixed(void *blob)
++{
++	int off;
+ 
+-	ret = fdt_simplefb_enable_existing_node(blob);
+-	if (ret)
+-		return ret;
++	off = fdt_node_offset_by_compatible(blob, -1, "simple-framebuffer");
++	if (off < 0)
++		return -1;
++
++	return gk_fdt_simplefb_configure_fixed(blob, off);
++}
++
++static int gk_fdt_simplefb_add_fixed(void *blob)
++{
++	static const char compat[] = "simple-framebuffer";
++	static const char disabled[] = "disabled";
++	int off, parent, ret;
+ 
+-	/* nothing to do when the frame buffer is not defined */
+-	if (gd->video_bottom == gd->video_top)
+-		return 0;
++	parent = fdt_path_offset(blob, "/chosen");
++	if (parent < 0)
++		parent = 0;
++	off = fdt_add_subnode(blob, parent, "framebuffer");
++	if (off < 0)
++		return -1;
++
++	ret = fdt_setprop(blob, off, "status", disabled, sizeof(disabled));
++	if (ret < 0)
++		return -1;
++	ret = fdt_setprop(blob, off, "compatible", compat, sizeof(compat));
++	if (ret < 0)
++		return -1;
+ 
+-	/* reserved with no-map tag the video buffer */
+-	mem.start = gd->video_bottom;
+-	mem.end = gd->video_top - 1;
++	return gk_fdt_simplefb_configure_fixed(blob, off);
++}
++
++int fdt_simplefb_enable_and_mem_rsv(void *blob)
++{
++	struct fdt_memory mem;
++	int ret;
++
++	if (video_is_active()) {
++		ret = fdt_simplefb_enable_existing_node(blob);
++		if (ret) {
++			/* GK: kernel DT may not declare a simple-framebuffer node yet;
++			 * add one under /chosen so Linux simpledrm keeps the U-Boot logo. */
++			ret = fdt_simplefb_add_node(blob);
++			if (ret)
++				return ret;
++		}
++
++		/* Dynamic framebuffer: range is recorded in video_bottom/video_top.
++		 * GK uses a fixed st,fb-base so alloc_fb() leaves those equal; derive
++		 * the range from the active video device's platform data instead and
++		 * reserve it (no-map) so the kernel cannot overwrite the boot logo. */
++		if (gd->video_bottom == gd->video_top) {
++			struct udevice *dev;
++			struct video_uc_plat *plat;
++
++			if (uclass_first_device_err(UCLASS_VIDEO, &dev))
++				return 0;
++			plat = dev_get_uclass_plat(dev);
++			if (!plat->base || !plat->size)
++				return 0;
++			mem.start = plat->base;
++			mem.end = plat->base + plat->size - 1;
++		} else {
++			mem.start = gd->video_bottom;
++			mem.end = gd->video_top - 1;
++		}
++	} else {
++		/*
++		 * GK: BL2 starts LTDC+SiI9022 and draws the logo into the fixed
++		 * 0xc7100000 framebuffer before U-Boot. U-Boot no longer probes
++		 * the video uclass, but Linux simpledrm still needs the same
++		 * simple-framebuffer + no-map reserved-memory DT nodes.
++		 */
++		ret = gk_fdt_simplefb_enable_existing_fixed(blob);
++		if (ret)
++			ret = gk_fdt_simplefb_add_fixed(blob);
++		if (ret)
++			return ret;
++
++		mem.start = GK_FB_BASE;
++		mem.end = GK_FB_BASE + GK_FB_SIZE - 1;
++	}
+ 
+ 	return fdtdec_add_reserved_memory(blob, "framebuffer", &mem, NULL, 0, NULL,
+ 					  FDTDEC_RESERVED_MEMORY_NO_MAP);
+diff --git a/common/splash.c b/common/splash.c
+index 6820db683bd..7a47b9a2a80 100644
+--- a/common/splash.c
++++ b/common/splash.c
+@@ -159,16 +159,28 @@ void splash_display_banner(void)
+  */
+ int splash_display(void)
+ {
++	static bool splash_shown;
+ 	ulong addr;
+ 	char *s;
+ 	int x = 0, y = 0, ret;
++
++	if (splash_shown)
++		return 0;
+ 	if (!CONFIG_IS_ENABLED(SPLASH_SCREEN))
+ 		return -ENOSYS;
+ 	s = env_get("splashimage");
+-	if (!s)
++	if (!s || !*s) {
++		/*
++		 * GK boot logo: an old saved U-Boot environment may not contain
++		 * splashimage.  Fall back to the default load address instead of
++		 * silently skipping the boot logo.
++		 */
++		addr = CONFIG_SYS_LOAD_ADDR;
++	} else {
++		addr = hextoul(s, NULL);
++	}
++	if (!addr)
+ 		return -EINVAL;
+-
+-	addr = hextoul(s, NULL);
+ 	ret = splash_screen_prepare();
+ 	if (ret)
+ 		return ret;
+@@ -187,6 +199,8 @@ int splash_display(void)
+ #if CONFIG_IS_ENABLED(VIDEO) && !CONFIG_IS_ENABLED(HIDE_LOGO_VERSION)
+ 	splash_display_banner();
+ #endif
++	if (!ret)
++		splash_shown = true;
+ end:
+ 	return ret;
+ }
+diff --git a/common/stdio.c b/common/stdio.c
+index 894cbd3fb44..89cd8c56b00 100644
+--- a/common/stdio.c
++++ b/common/stdio.c
+@@ -363,9 +363,11 @@ int stdio_add_devices(void)
+ 					       __func__, vdev->name, ret);
+ 			}
+ 		}
+-		if (IS_ENABLED(CONFIG_SPLASH_SCREEN) &&
+-		    IS_ENABLED(CONFIG_CMD_BMP))
+-			splash_display();
++		/*
++		 * GK: BL2 already drew the 1280x720 logo into the fixed LTDC
++		 * framebuffer before U-Boot started. Do not read /splash.bmp
++		 * or probe/touch the display from U-Boot.
++		 */
+ 	}
+ 
+ 	drv_system_init();
+diff --git a/drivers/video/bridge/Kconfig b/drivers/video/bridge/Kconfig
+index 2311ca2d1a5..a4af226fc94 100644
+--- a/drivers/video/bridge/Kconfig
++++ b/drivers/video/bridge/Kconfig
+@@ -40,3 +40,10 @@ config VIDEO_BRIDGE_SOLOMON_SSD2825
+ 	select VIDEO_MIPI_DSI
+ 	help
+ 	  Solomon SSD2824 SPI RGB-DSI bridge driver wrapped into panel uClass.
++
++config VIDEO_BRIDGE_SII9022
++	bool "Support Silicon Image SiI9022 HDMI bridge"
++	depends on VIDEO_BRIDGE && DM_I2C
++	help
++	  Silicon Image SiI9022 RGB-to-HDMI bridge used on GK_MP135 V01.
++	  Programs a fixed 1280x720p60 mode for the U-Boot splash screen.
+diff --git a/drivers/video/bridge/Makefile b/drivers/video/bridge/Makefile
+index 22625c8bc67..ca0ee5f582a 100644
+--- a/drivers/video/bridge/Makefile
++++ b/drivers/video/bridge/Makefile
+@@ -8,3 +8,4 @@ obj-$(CONFIG_VIDEO_BRIDGE_PARADE_PS862X) += ps862x.o
+ obj-$(CONFIG_VIDEO_BRIDGE_NXP_PTN3460) += ptn3460.o
+ obj-$(CONFIG_VIDEO_BRIDGE_ANALOGIX_ANX6345) += anx6345.o
+ obj-$(CONFIG_VIDEO_BRIDGE_SOLOMON_SSD2825) += ssd2825.o
++obj-$(CONFIG_VIDEO_BRIDGE_SII9022) += sii9022.o
+diff --git a/drivers/video/bridge/sii9022.c b/drivers/video/bridge/sii9022.c
+new file mode 100644
+index 00000000000..54dff6878a5
+--- /dev/null
++++ b/drivers/video/bridge/sii9022.c
+@@ -0,0 +1,151 @@
++// SPDX-License-Identifier: GPL-2.0+
++/*
++ * Silicon Image SiI9022 HDMI transmitter bridge for GK_MP135 V01.
++ *
++ * Minimal U-Boot bridge driver: reset the chip, power it up, program a
++ * fixed 1280x720p60 RGB input mode and send an AVI infoframe with VIC 4.
++ * The register sequence follows the Linux sii902x driver.
++ */
++
++#include <common.h>
++#include <dm.h>
++#include <dm/device_compat.h>
++#include <i2c.h>
++#include <video_bridge.h>
++#include <asm/gpio.h>
++#include <linux/bitops.h>
++#include <linux/delay.h>
++#include <log.h>
++
++#define SII9022_TPI_VIDEO_DATA		0x00
++#define SII9022_TPI_AVI_INFOFRAME	0x0c
++#define SII9022_SYS_CTRL_DATA		0x1a
++#define SII9022_SYS_CTRL_OUTPUT_MODE	BIT(0)
++#define SII9022_PWR_STATE_CTRL		0x1e
++#define SII9022_REG_CHIPID		0x1b
++#define SII9022_REG_TPI_RQB		0xc7
++
++static int sii9022_bulk_write(struct udevice *dev, u8 reg, const u8 *data,
++			      int len)
++{
++	struct dm_i2c_chip *chip = dev_get_parent_plat(dev);
++	struct i2c_msg msg;
++	u8 buf[32];
++
++	if (len + 1 > sizeof(buf))
++		return -EINVAL;
++
++	buf[0] = reg;
++	memcpy(&buf[1], data, len);
++
++	msg.addr = chip->chip_addr;
++	msg.flags = 0;
++	msg.len = len + 1;
++	msg.buf = buf;
++
++	return dm_i2c_xfer(dev, &msg, 1);
++}
++
++static void sii9022_reset(struct udevice *dev)
++{
++	struct video_bridge_priv *uc_priv = dev_get_uclass_priv(dev);
++
++	if (!dm_gpio_is_valid(&uc_priv->reset))
++		return;
++
++	/* reset is active low: assert, then release */
++	dm_gpio_set_value(&uc_priv->reset, 1);
++	udelay(200);
++	dm_gpio_set_value(&uc_priv->reset, 0);
++	mdelay(10);
++}
++
++static int sii9022_init(struct udevice *dev)
++{
++	/* 1280x720p60: 74.25 MHz, 60 Hz, 24-bit RGB, 1x pixel clock */
++	u8 video[10] = {
++		0x01, 0x1d,	/* 7425 * 10 kHz */
++		0x3c,		/* 60 Hz */
++		0x00,
++		0x00, 0x05,	/* 1280 */
++		0xd0, 0x02,	/* 720 */
++		0x60,		/* 1x clock, no repeat, 24-bit bus */
++		0x00,		/* RGB, auto range */
++	};
++	/* AVI infoframe payload: checksum + 13 bytes, VIC 4 = 720p60 */
++	u8 avi[14] = {
++		0x6b, 0x00, 0x00, 0x04, 0x00,
++		0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
++	};
++	int id, ret;
++
++	/*
++	 * BL2 may already have initialized the bridge and started the HDMI
++	 * output.  In that case do not reset it, otherwise the monitor loses
++	 * lock and needs several seconds to resynchronize.
++	 */
++	id = dm_i2c_reg_read(dev, SII9022_REG_CHIPID);
++	if (id != 0xb0) {
++		sii9022_reset(dev);
++		ret = dm_i2c_reg_write(dev, SII9022_REG_TPI_RQB, 0x00);
++		if (ret)
++			return ret;
++		id = dm_i2c_reg_read(dev, SII9022_REG_CHIPID);
++	}
++	if (id < 0)
++		return id;
++	if (id != 0xb0) {
++		dev_err(dev, "SiI9022 invalid chip id 0x%02x\n", id);
++		return -ENODEV;
++	}
++
++	/* Power up and select HDMI output mode. */
++	ret = dm_i2c_reg_write(dev, SII9022_PWR_STATE_CTRL, 0x00);
++	if (ret)
++		return ret;
++	/* DVI mode avoids the monitor's HDCP/AVI handshake delay. */
++	ret = dm_i2c_reg_write(dev, SII9022_SYS_CTRL_DATA, 0x00);
++	if (ret)
++		return ret;
++
++	ret = sii9022_bulk_write(dev, SII9022_TPI_VIDEO_DATA, video,
++				 sizeof(video));
++	if (ret)
++		return ret;
++
++	ret = sii9022_bulk_write(dev, SII9022_TPI_AVI_INFOFRAME, avi,
++				 sizeof(avi));
++	if (ret)
++		return ret;
++
++	debug("SiI9022: 1280x720p60 HDMI output enabled\n");
++	return 0;
++}
++
++static int sii9022_attach(struct udevice *dev)
++{
++	return sii9022_init(dev);
++}
++
++static int sii9022_set_backlight(struct udevice *dev, int percent)
++{
++	/* HDMI has no panel backlight. */
++	return 0;
++}
++
++static const struct video_bridge_ops sii9022_ops = {
++	.attach = sii9022_attach,
++	.set_backlight = sii9022_set_backlight,
++};
++
++static const struct udevice_id sii9022_ids[] = {
++	{ .compatible = "sil,sii9022" },
++	{ }
++};
++
++U_BOOT_DRIVER(sii9022) = {
++	.name		= "sii9022",
++	.id		= UCLASS_VIDEO_BRIDGE,
++	.of_match	= sii9022_ids,
++	.ops		= &sii9022_ops,
++};
+diff --git a/drivers/video/bridge/video-bridge-uclass.c b/drivers/video/bridge/video-bridge-uclass.c
+index f389bc6b147..71198e59f85 100644
+--- a/drivers/video/bridge/video-bridge-uclass.c
++++ b/drivers/video/bridge/video-bridge-uclass.c
+@@ -87,6 +87,15 @@ static int video_bridge_pre_probe(struct udevice *dev)
+ 		if (ret != -ENOENT)
+ 			return ret;
+ 	}
++	/*
++	 * Do not hold the bridge in reset: BL2 may already have it running.
++	 * video_bridge_set_active()/the bridge driver will assert it if needed.
++	 */
++	if (uc_priv->reset.dev) {
++		ret = dm_gpio_set_value(&uc_priv->reset, false);
++		if (ret)
++			return ret;
++	}
+ 	/*
+ 	 * Drop this for now as we do not have driver model pinctrl support
+ 	 *
+diff --git a/drivers/video/stm32/stm32_ltdc.c b/drivers/video/stm32/stm32_ltdc.c
+index 31b5c7340c3..3e50857e69b 100644
+--- a/drivers/video/stm32/stm32_ltdc.c
++++ b/drivers/video/stm32/stm32_ltdc.c
+@@ -990,7 +990,14 @@ static int stm32_ltdc_probe(struct udevice *dev)
+ 		}
+ 	}
+ 
+-	rate = clk_set_rate(&pclk, timings.pixelclock.typ);
++	if (readl(priv->regs + LTDC_GCR) & GCR_LTDCEN) {
++		/* BL2 already configured PLL4/LTDC: do not touch the clock. */
++		rate = timings.pixelclock.typ;
++	} else {
++		rate = clk_get_rate(&pclk);
++		if (rate != timings.pixelclock.typ)
++			rate = clk_set_rate(&pclk, timings.pixelclock.typ);
++	}
+ 	if (IS_ERR_VALUE(rate))
+ 		dev_warn(dev, "fail to set pixel clock %d hz, ret=%ld\n",
+ 			 timings.pixelclock.typ, rate);
+@@ -1004,8 +1011,9 @@ static int stm32_ltdc_probe(struct udevice *dev)
+ 		return ret;
+ 	}
+ 
+-	/* Reset */
+-	reset_deassert(&rst);
++	/* BL2 may already have the LTDC running: keep the HDMI signal alive. */
++	if (!(readl(priv->regs + LTDC_GCR) & GCR_LTDCEN))
++		reset_deassert(&rst);
+ 
+ 	if (IS_ENABLED(CONFIG_VIDEO_BRIDGE)) {
+ 		if (priv->bridge) {
+@@ -1026,14 +1034,16 @@ static int stm32_ltdc_probe(struct udevice *dev)
+ 				return ret;
+ 			}
+ 
+-			/* set state the pinctrl to sleep to avoid noise */
+-			pinctrl_select_state(dev, "sleep");
++			/* GK SiI9022 is an RGB bridge: keep the LTDC pins active */
++			if (!ofnode_device_is_compatible(dev_ofnode(priv->bridge),
++							 "sil,sii9022"))
++				pinctrl_select_state(dev, "sleep");
+ 		}
+ 	}
+ 
+ 	/* TODO Below parameters are hard-coded for the moment... */
+ 	priv->l2bpp = VIDEO_BPP16;
+-	priv->bg_col_argb = 0xFFFFFFFF; /* white no transparency */
++	priv->bg_col_argb = 0xFF000000; /* black background (BL2/U-Boot logo continuity) */
+ 	priv->crop_x = 0;
+ 	priv->crop_y = 0;
+ 	priv->crop_w = timings.hactive.typ;
+@@ -1079,12 +1089,25 @@ static int stm32_ltdc_probe(struct udevice *dev)
+ static int stm32_ltdc_bind(struct udevice *dev)
+ {
+ 	struct video_uc_plat *uc_plat = dev_get_uclass_plat(dev);
++	u32 fb_base;
+ 
+ 	uc_plat->size = CONFIG_VIDEO_STM32_MAX_XRES *
+ 			CONFIG_VIDEO_STM32_MAX_YRES *
+ 			(CONFIG_VIDEO_STM32_MAX_BPP >> 3);
+ 	/* align framebuffer on kernel MMU_SECTION_SIZE = max 2MB for LPAE */
+ 	uc_plat->align = SZ_2M;
++
++	/*
++	 * GK_MP135 V01: use a fixed frame buffer address outside U-Boot's
++	 * relocated image and the OP-TEE reserved region.  The default
++	 * top-down allocation puts it at 0xcde00000, which is corrupted by
++	 * the U-Boot image/OP-TEE setup and makes the LTDC output garbled.
++	 */
++	if (!ofnode_read_u32(dev_ofnode(dev), "st,fb-base", &fb_base)) {
++		uc_plat->base = fb_base;
++		dev_dbg(dev, "fixed frame buffer at 0x%x\n", fb_base);
++	}
++
+ 	dev_dbg(dev, "frame buffer max size %d bytes align %x\n",
+ 		uc_plat->size, uc_plat->align);
+ 
+@@ -1118,6 +1141,11 @@ U_BOOT_DRIVER(stm32_ltdc) = {
+ 	.probe			= stm32_ltdc_probe,
+ 	.bind			= stm32_ltdc_bind,
+ 	.priv_auto		= sizeof(struct stm32_ltdc_priv),
+-	.flags			= DM_FLAG_OS_PREPARE,
++	/*
++	 * GK boot logo: do NOT mark OS_PREPARE.  announce_and_cleanup() in
++	 * arch/arm/lib/bootm.c removes OS_PREPARE devices before jumping to
++	 * Linux; keeping it out of that list leaves LTDC/Sii9022 running so
++	 * the HDMI signal and boot logo survive into Linux (simpledrm).
++	 */
+ 	.remove			= stm32_ltdc_remove,
+ };
+diff --git a/include/configs/stm32mp13_st_common.h b/include/configs/stm32mp13_st_common.h
+index 24bdece1d83..014935dad1f 100644
+--- a/include/configs/stm32mp13_st_common.h
++++ b/include/configs/stm32mp13_st_common.h
+@@ -10,7 +10,8 @@
+ 
+ #define STM32MP_BOARD_EXTRA_ENV \
+ 	"usb_pgood_delay=2000\0" \
+-	"console=ttySTM0\0"
++	"console=ttySTM0\0" \
++	"splashimage=" __stringify(CONFIG_SYS_LOAD_ADDR) "\0"
+ 
+ #include <configs/stm32mp13_common.h>
+ 
+diff --git a/common/board_f.c b/common/board_f.c
+--- a/common/board_f.c
++++ b/common/board_f.c
+@@ -889,13 +889,17 @@
+ 	print_resetinfo,
+ #endif
+ #if defined(CONFIG_DISPLAY_CPUINFO)
++#if !defined(CONFIG_STM32MP13X)
+ 	print_cpuinfo,		/* display cpu info (and speed) */
++#endif
+ #endif
+ #if defined(CONFIG_DTB_RESELECT)
+ 	embedded_dtb_select,
+ #endif
+ #if defined(CONFIG_DISPLAY_BOARDINFO)
++#if !defined(CONFIG_STM32MP13X)
+ 	show_board_info,
++#endif
+ #endif
+ 	INIT_FUNC_WATCHDOG_INIT
+ 	misc_init_f,
+diff --git a/drivers/serial/serial_stm32.c b/drivers/serial/serial_stm32.c
+--- a/drivers/serial/serial_stm32.c
++++ b/drivers/serial/serial_stm32.c
+@@ -206,6 +206,16 @@
+ 	plat->uart_info = (struct stm32_uart_info *)dev_get_driver_data(dev);
+ 	stm32f4 = plat->uart_info->stm32f4;
+ 
++	/*
++	 * GK fastboot: BL2 already configured USART4 and U-Boot is silent.
++	 * Skip the RCC/SCMI clock enable/rate/reset sequence in the serial
++	 * probe (it triggered a ~230 ms clock/OP-TEE setup on STM32MP13).
++	 */
++	if (IS_ENABLED(CONFIG_STM32MP13X)) {
++		plat->clock_rate = 64000000;
++		return 0;
++	}
++
+ 	ret = clk_get_by_index(dev, 0, &clk);
+ 	if (ret < 0)
+ 		return ret;

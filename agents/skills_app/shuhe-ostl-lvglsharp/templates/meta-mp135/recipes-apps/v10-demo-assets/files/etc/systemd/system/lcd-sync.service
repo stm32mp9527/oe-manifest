@@ -1,0 +1,7 @@
+[Unit]
+Description=Stage V10 panel DTB for next boot
+After=local-fs.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/lcd-sync

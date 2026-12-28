@@ -1,0 +1,53 @@
+Subject: [PATCH] net: phy: motorcomm: handle MP135 V10 inverted link LED
+
+Upstream-Status: Inappropriate [board-specific wiring]
+
+--- a/drivers/net/phy/motorcomm.c
++++ b/drivers/net/phy/motorcomm.c
+@@ -1605,6 +1605,29 @@
+ 	return phy_restore_page(phydev, old_page, ret);
+ }
+ 
++/* GK MP135 V10: LED1 is wired opposite to PHY force semantics. */
++static bool mp135_led_board(void)
++{
++	return of_property_match_string(of_root, "model",
++		"MP13xSIP V10 (STM32MP135F, 256MB eMMC, dual YT8531C)") == 0;
++}
++
++static void mp135_led_update(struct phy_device *phydev, bool up)
++{
++	int ret;
++
++	if (!mp135_led_board())
++		return;
++
++	/* LED0: autonomous RX/TX blink. Keep reserved bits unchanged. */
++	ret = ytphy_modify_ext_with_lock(phydev, 0xa00c, GENMASK(13, 0), 0x2600);
++	if (ret >= 0)
++		ret = ytphy_modify_ext_with_lock(phydev, 0xa00b, GENMASK(5, 3),
++						 up ? 0x20 : 0x28);
++	if (ret < 0)
++		phydev_warn(phydev, "MP135 LED update failed: %d\n", ret);
++}
++
+ static int yt8531_config_init(struct phy_device *phydev)
+ {
+ 	struct device_node *node = phydev->mdio.dev.of_node;
+@@ -1636,6 +1659,7 @@
+ 	if (ret < 0)
+ 		return ret;
+ 
++	mp135_led_update(phydev, false);
+ 	return 0;
+ }
+ 
+@@ -1658,6 +1682,8 @@
+ 	u16 val = 0;
+ 	int ret;
+ 
++	mp135_led_update(phydev, phydev->state == PHY_RUNNING && phydev->link);
++
+ 	if (of_property_read_bool(node, "motorcomm,tx-clk-adj-enabled"))
+ 		tx_clk_adj_enabled = true;
+ 

@@ -1,0 +1,9 @@
+[Unit]
+Description=Watch V10 panel selection
+
+[Path]
+PathChanged=/etc/lcd.conf
+Unit=lcd-sync.service
+
+[Install]
+WantedBy=multi-user.target

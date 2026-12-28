@@ -56,9 +56,16 @@ description: |
 - 容器：`ssh shuhe` → `docker exec -it ubuntu2404 bash -c 'su - ubuntu'`；构建在容器内 `ubuntu` 用户完成。
 - **板子/自建层/构建目录映射（重要，先确认再动手）**：
   - 当前工作区的自建板级层是 **`<ROOT>/layers/meta-mp135` 一个多板层**（不是两块板各一个独立 layer 目录）：
-    一板一个 `conf/machine/<machine>.conf` + `recipes-bsp/board-dts/<machine>/`；
-    它不在 `oe-manifest` 的 `default.xml` 里（干净 `repo sync` 只有 meta-st/openembedded，
-    构建自研板镜像需要工作区已有 `layers/meta-mp135`）。
+    一板一个 `conf/machine/<machine>.conf` + `recipes-bsp/board-dts/<machine>/`。
+  - `oe-manifest` 的 `default.xml` 只有标准 ST 层（其 machine 只有 `stm32mp13-disco-dk`、
+    `stm32mp13-disco-test`、`stm32mp13-disco`、`stm32mp1`、`stm32mp1-efi`），**这 5 个都不是**
+    MP13xSIP V10 / GK_MP135 V01；我们的机器是 `mp13xsip-v10`/`mp13xsip-v10-adc` 和
+    `gk-mp135-v01`/`gk-mp135-v01-opteemin`。
+  - 为了 clone 后可复现：本 skill 的 **`templates/meta-mp135/` 自带该自建层快照**（V10/GK 的
+    machine conf、board-dts、板级 recipes），`templates/v10/`、`templates/gk/` 自带对应 build 的
+    `local.conf`/`bblayers.conf` 模板；`install-layer.sh` 在缺失时会自动把 board layer 复制到
+    `<ROOT>/layers/meta-mp135` 并创建/补齐 build 目录配置。已有工作区里已存在的
+    `layers/meta-mp135` 保持不覆盖（除非 `FORCE_BOARD_LAYER=1`）。
   - `mp13xsip-v10`（MP13xSIP V10，800×480）：`MACHINE=mp13xsip-v10-adc`，
     权威构建目录 **`<ROOT>/build-container`**（另有一个 Dec18 临时实验目录 `build-mp135-eth-20261218`，不要当正式目录）。
   - `gk-mp135`（GK_MP135 V01，HDMI 1280×720）：`MACHINE=gk-mp135-v01-opteemin`，
@@ -67,6 +74,9 @@ description: |
   - 脚本通过 `BOARD_KIND` 选默认构建目录：`mp13xsip-v10`（默认）→ `build-container`；
     `gk-mp135` → `build-openstlinuxweston-stm32mp13-disco-test`；并校验 `conf/local.conf` 的
     `MACHINE`（不匹配直接报错，避免再次混用）。也可显式 `BUILD_DIR=... EXPECTED_MACHINE=...`。
+  - 干净 clone 上首次 `install-layer.sh` 会自动创建 `build-container`（`MACHINE=mp13xsip-v10-adc`）；
+    `YOCTO_DL_DIR`/`YOCTO_SSTATE_DIR` 可指向已有下载/sstate 缓存（不设则用 build 目录下默认路径，
+    首次构建需联网拉源码和编译依赖）。
   - **本 skill 当前上板实测只做了 V10**；GK 尚未上板验证（GK 是 `gk-early-init`/HDMI/fastboot 流程，
     不是 V10 的 `v10-early-init`/`v10-dashboard-stop`；上 GK 前要单独处理/验证显示接管）。
 - 板子：脚本默认（`BOARD_KIND=mp13xsip-v10`）`BOARD_HOST=root@10.10.2.230`：当前实验室 V10（root dropbear，
@@ -81,6 +91,17 @@ description: |
   （本地 PC 或容器网络可达板子时）。
 
 ## 2. 一键流程（AI 直接执行）
+
+克隆/同步后（在 `<ROOT>` 目录）：
+```bash
+repo init -u https://github.com/stm32mp9527/oe-manifest.git -b shuhe-dev -m default.xml
+repo sync -j8
+sh .repo/manifests/agents/setup.sh
+cd .repo/manifests/agents/skills_app/shuhe-ostl-lvglsharp/templates/scripts
+# 可选：复用已有缓存；不设则首次 bitbake 自行下载/编译
+export YOCTO_DL_DIR=<已有 downloads 目录>    # 可选
+export YOCTO_SSTATE_DIR=<已有 sstate-cache>  # 可选
+```
 
 ```bash
 cd <ROOT>/.repo/manifests/agents/skills_app/shuhe-ostl-lvglsharp/templates/scripts

@@ -1,0 +1,11 @@
+[Unit]
+Description=Background sync of MP13 clock from host
+
+[Timer]
+OnBootSec=10s
+OnUnitActiveSec=1h
+AccuracySec=1s
+Unit=time-sync.service
+
+[Install]
+WantedBy=timers.target

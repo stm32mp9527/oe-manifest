@@ -1,0 +1,12 @@
+[Unit]
+Description=MP13 LCD terminal
+After=multi-user.target
+
+[Service]
+EnvironmentFile=-/etc/v10-panel-flip
+Type=simple
+ExecStart=/root/mp13-terminal.sh
+ExecStopPost=/usr/bin/v10-dashboard-resume
+
+[Install]
+WantedBy=multi-user.target

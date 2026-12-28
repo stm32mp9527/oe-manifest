@@ -1,0 +1,9 @@
+[Unit]
+Description=Sync MP13 clock from the host PC
+After=network.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/time-sync.sh
+RemainAfterExit=yes
+TimeoutStartSec=300

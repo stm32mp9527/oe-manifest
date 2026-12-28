@@ -1,0 +1,41 @@
+#@TYPE: Machine
+#@NAME: GK_MP135 V01
+#@DESCRIPTION: 自研 LQFP140 核心板工控板（GK 项目）：2× YT8521SH、HDMI SII9022、+5V
+#
+# 硬件依据：docs/mp13/GK_MP135_V01.pdf
+# 状态：**骨架**。DTS 需要按原理图补 pinmux / PHY 复位 / DDR 参数后再生成。
+#       在这之前选本 machine 构建会在 do_configure 阶段报缺文件，这是故意的。
+#
+# 生成方式建议：
+#   tools/new-board.sh gk-mp135-v01 --from mp13xsip-v10
+# 然后把 DTS 按 GK_MP135_V01.pdf 改成 GK 的引脚。
+
+require conf/machine/stm32mp13-disco.conf
+require conf/machine/include/mp135-board.inc
+
+MP135_DTS = "stm32mp135f-gk-mp135-v01"
+MP135_BOOTDEVICE = "emmc"
+MP135_DTS_DIR = "gk-mp135-v01"
+
+# TODO: 按 GK_MP135_V01.pdf 的 DDR 容量 / 是否有 PMIC 填写
+MP135_OPTEE_DRAM_SIZE = "0x10000000"
+MP135_OPTEE_STPMIC1 = "n"
+
+# --- 2026-11-16 GK bring-up workaround ---
+# ST 上游 st-machine-image-partition-stm32mp.inc 的 PARTITIONS_CONFIG 表达式
+# 在 sdcard 分支漏了 contains_any() 的 falsevalue 参数，任何板子展开都会
+# TypeError。这里在官方 include 之后重新声明一份修正版，meta-st 保持只读。
+PARTITIONS_CONFIG = "\
+    ${@bb.utils.contains_any('BOOTDEVICE_LABELS', 'emmc nor-emmc nor-nor-emmc', 'emmc', '', d)} \
+    ${@bb.utils.contains('BOOTDEVICE_LABELS', 'nand-2-128-256', 'nand-2-128-256', '', d)} \
+    ${@bb.utils.contains('BOOTDEVICE_LABELS', 'nand-4-256-512', 'nand-4-256-512', '', d)} \
+    ${@bb.utils.contains('BOOTDEVICE_LABELS', 'nand-4-256-1024', 'nand-4-256-1024', '', d)} \
+    ${@bb.utils.contains('BOOTDEVICE_LABELS', 'nand-custom', 'nand-custom', '', d)} \
+    ${@bb.utils.contains('BOOTDEVICE_LABELS', 'nor', 'nor', '', d)} \
+    ${@bb.utils.contains_any('BOOTDEVICE_LABELS', 'sdcard nor-sdcard nor-nor-sdcard', 'sdcard', '', d)}"
+
+# 与 mp13xsip-v10 一致：自研板沿用 test U-Boot（bootfs/bootcmd 与分区布局匹配）
+UBOOT_CONFIG[default_stm32mp13] := "stm32mp13_test_defconfig,,u-boot.dtb"
+
+# 板级运行时：YT8531 PHY tune（千兆必需）+ end0/end1 静态 IP
+IMAGE_INSTALL:append = " phy-tune"

@@ -1,0 +1,21 @@
+#!/bin/sh
+# Stop the early-launched dashboard supervisor/process before SDR/terminal.
+touch /dev/v10-dashboard.stop
+for f in /dev/v10-dashboard.pid /dev/v10-dashboard-sup.pid; do
+    if [ -s "$f" ]; then
+        kill "$(cat "$f")" 2>/dev/null || true
+    fi
+done
+i=0
+while [ -e /dev/v10-dashboard.pid ] && [ "$i" -lt 20 ]; do
+    sleep 0.01
+    i=$((i + 1))
+done
+pkill -x mp13-dashboard 2>/dev/null || true
+i=0
+while pidof mp13-dashboard >/dev/null 2>&1 && [ "$i" -lt 30 ]; do
+    sleep 0.01
+    i=$((i + 1))
+done
+pkill -9 -x mp13-dashboard 2>/dev/null || true
+rm -f /dev/v10-dashboard.pid /dev/v10-dashboard-sup.pid

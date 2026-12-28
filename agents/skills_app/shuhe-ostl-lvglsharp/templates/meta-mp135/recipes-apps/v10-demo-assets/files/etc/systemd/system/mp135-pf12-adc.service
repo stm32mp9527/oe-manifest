@@ -1,0 +1,11 @@
+[Unit]
+DefaultDependencies=no
+Description=Load PF12 ADC waveform module
+
+[Service]
+Type=oneshot
+ExecStart=/bin/sh -c "insmod /root/mp135_pf12_wave_smp.ko samples=20000 smp=0 2>/dev/null || true; echo mp135_pf12_wave > /sys/bus/platform/devices/48003000.adc-stream/driver_override 2>/dev/null || true; echo 48003000.adc-stream > /sys/bus/platform/drivers/mp135_pf12_wave/bind 2>/dev/null || true"
+RemainAfterExit=yes
+
+[Install]
+WantedBy=basic.target

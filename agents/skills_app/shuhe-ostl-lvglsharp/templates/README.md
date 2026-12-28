@@ -10,6 +10,11 @@
   - `recipes-apps/lvglsharp-demo/files/nuget/`：离线 NuGet 源（含修复版 LVGLSharp.Core 9.5.1）
   - `recipes-apps/lvglsharp-demo/files/lvglsharp-demo.service`：systemd unit（含 V10 dashboard stop）
   - `recipes-core/images/shuhe-test-image-core.bbappend`、`shuhe-image-core.bbappend`
+- `meta-mp135/`：lab 自建板级层快照（V10/GK machine conf + board-dts + 板级 recipes；
+  干净 `oe-manifest` clone 里没有它，`install-layer.sh` 在缺失时自动复制到 `layers/meta-mp135`）。
+- `v10/`、`gk/`：两个 build 目录的 `local.conf` / `bblayers.conf` / `templateconf.cfg` 模板
+  （`@YOCTO_DL_DIR@`/`@YOCTO_SSTATE_DIR@` 由脚本替换；干净 clone 首次自动生成 build-container 或
+  build-openstlinuxweston-stm32mp13-disco-test）。
 - `scripts/`：一键构建部署脚本
   - `bootstrap-dotnet.sh` / `install-layer.sh` / `build.sh [--image]` / `deploy.sh` / `verify.sh [--reboot]` /
     `capture.sh` / `subset-font.sh` / `run-all.sh`

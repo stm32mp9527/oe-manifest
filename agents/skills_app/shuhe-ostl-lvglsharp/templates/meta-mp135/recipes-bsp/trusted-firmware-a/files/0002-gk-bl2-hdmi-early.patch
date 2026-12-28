@@ -1,0 +1,481 @@
+diff --git a/bl2/bl2_main.c b/bl2/bl2_main.c
+index 734a67f69..9b3373948 100644
+--- a/bl2/bl2_main.c
++++ b/bl2/bl2_main.c
+@@ -118,6 +118,21 @@ void bl2_main(void)
+ 	/* Load the subsequent bootloader images. */
+ 	next_bl_ep_info = bl2_load_images();
+ 
++#if STM32MP_EMMC
++	/*
++	 * GK fast boot marker for the 600ms TFA->U-Boot budget.
++	 * CNTPCT counts from reset; print a single line so the budget can be
++	 * verified on the board without adding per-step UART overhead.
++	 */
++	{
++		uint64_t cnt = read_cntpct_el0();
++		uint64_t freq = read_cntfrq_el0();
++
++		NOTICE("BL2: load_images done at %llu ms\n",
++		       cnt / (freq / 1000ULL));
++	}
++#endif
++
+ 	/* Teardown the Measured Boot backend */
+ 	bl2_plat_mboot_finish();
+ 
+diff --git a/plat/st/stm32mp1/bl2_display.c b/plat/st/stm32mp1/bl2_display.c
+new file mode 100644
+index 000000000..73dbc6c
+--- /dev/null
++++ b/plat/st/stm32mp1/bl2_display.c
+@@ -0,0 +1,392 @@
++/*
++ * Minimal BL2 HDMI bring-up for GK_MP135 V01.
++ *
++ * Starts a stable 1280x720p60 black screen from BL2 as soon as clocks are
++ * ready, so the HDMI monitor can lock while BL2 finishes loading FIP and
++ * U-Boot starts. U-Boot later draws /splash.bmp into the same LTDC
++ * framebuffer without resetting LTDC or the SiI9022 bridge.
++ *
++ * Notes:
++ * - Keep this path silent: BL2 UART output at 115200 costs ~87us/char and
++ *   the TFA->U-Boot target is <=600ms.
++ * - GPIO and LTDC gates live in the non-secure RCC registers.
++ * - PLL4 Q=7 gives 594MHz / 8 = 74.25MHz, the 720p60 pixel clock.
++ */
++#include <stdint.h>
++
++#include <arch_helpers.h>
++#include <common/debug.h>
++#include <drivers/delay_timer.h>
++#include <drivers/mmc.h>
++#include <lib/mmio.h>
++
++#define RCC_BASE		0x50000000U
++#define RCC_PLL4CR		0x520U
++#define RCC_PLL4CFGR2		0x528U
++#define RCC_MP_APB4ENSETR	0x728U
++#define RCC_MP_NS_APB4ENSETR	0x738U
++#define RCC_APB4RSTCLRR		0x6BCU
++#define RCC_MP_AHB4ENSETR	0x760U
++#define RCC_MP_NS_AHB4ENSETR	0x770U
++#define RCC_AHB4RSTCLRR		0x6E4U
++
++#define GPIO_BASE		0x50002000U
++#define GPIO_BANK_STRIDE	0x1000U
++#define GPIO_MODER		0x00U
++#define GPIO_OTYPER		0x04U
++#define GPIO_OSPEEDR		0x08U
++#define GPIO_PUPDR		0x0CU
++#define GPIO_IDR		0x10U
++#define GPIO_ODR		0x14U
++#define GPIO_BSRR		0x18U
++#define GPIO_AFRL		0x20U
++#define GPIO_AFRH		0x24U
++
++#define LTDC_BASE		0x5A001000U
++#define LTDC_SRCR		0x24U
++#define LTDC_L1CR		0x10CU
++#define LTDC_L1WHPCR		0x110U
++#define LTDC_L1WVPCR		0x114U
++#define LTDC_L1PFCR		0x11CU
++#define LTDC_L1CACR		0x120U
++#define LTDC_L1DCCR		0x124U
++#define LTDC_L1BFCR		0x128U
++#define LTDC_L1CFBAR		0x134U
++#define LTDC_L1CFBLR		0x138U
++#define LTDC_L1CFBLNR		0x13CU
++#define LTDC_SSCR		0x08U
++#define LTDC_BPCR		0x0CU
++#define LTDC_AWCR		0x10U
++#define LTDC_TWCR		0x14U
++#define LTDC_GCR		0x18U
++#define LTDC_BCCR		0x2CU
++#define LTDC_LIPCR		0x40U
++
++#define GPIOD_BASE		(GPIO_BASE + 3U * GPIO_BANK_STRIDE)
++#define GPIOI_BASE		(GPIO_BASE + 8U * GPIO_BANK_STRIDE)
++
++/* Bit-banged I2C on GPIOD12 (SCL) / GPIOD3 (SDA), SiI9022 reset on GPIOI2. */
++/* Logo payload lives at fip-a + 0x180000 -> byte 0x300000 -> LBA 0x1800. */
++#define GK_LOGO_LBA		0x1800U
++#define GK_LOGO_WIDTH		1280U
++#define GK_LOGO_HEIGHT		720U
++#define GK_LOGO_PIXELS		(GK_LOGO_WIDTH * GK_LOGO_HEIGHT)
++#define GK_LOGO_SIZE		(GK_LOGO_PIXELS * 2U)
++#define GK_FB_BASE		0xC7100000U
++/* Scratch DDR just below the reserved framebuffer for compressed logo. */
++#define GK_LOGO_SCRATCH		0xC7000000U
++#define GK_LOGO_MAX_BLOB	0xE0000U
++#define GK_LOGO_MAGIC		0x314C4B47U /* "GKL1" */
++
++#define I2C_SCL_PIN		12U
++#define I2C_SDA_PIN		3U
++#define SII_RESET_PIN		2U
++
++struct ltdc_pin {
++	uint8_t bank;
++	uint8_t pin;
++	uint8_t af;
++};
++
++static const struct ltdc_pin ltdc_pins[] = {
++	{ 0, 12, 14 }, { 0, 15, 11 }, { 1, 12, 13 },
++	{ 3,  1, 11 }, { 3,  4, 11 }, { 3,  5, 13 }, { 3,  9, 13 },
++	{ 3, 10, 14 }, { 3, 14, 14 }, { 3, 15, 14 },
++	{ 4,  7, 14 }, { 4,  9, 14 }, { 4, 11,  9 }, { 4, 12, 11 },
++	{ 4, 13, 14 }, { 4, 15, 14 },
++	{ 5,  1, 14 }, { 5,  2, 14 }, { 5,  3, 14 }, { 5,  5,  9 },
++	{ 6,  0, 14 }, { 6,  4, 11 }, { 6,  7, 14 }, { 6,  8,  7 },
++	{ 6, 15, 11 },
++	{ 7,  9, 11 }, { 7, 10, 13 }, { 7, 13, 14 },
++};
++
++static void gpio_set_af(uint32_t bank, uint32_t pin, uint32_t af)
++{
++	uintptr_t base = GPIO_BASE + bank * GPIO_BANK_STRIDE;
++	uint32_t v;
++
++	v = mmio_read_32(base + GPIO_MODER);
++	v &= ~(3U << (pin * 2U));
++	v |= (2U << (pin * 2U));
++	mmio_write_32(base + GPIO_MODER, v);
++
++	v = mmio_read_32(base + GPIO_OTYPER);
++	v &= ~(1U << pin);
++	mmio_write_32(base + GPIO_OTYPER, v);
++
++	v = mmio_read_32(base + GPIO_OSPEEDR);
++	v &= ~(3U << (pin * 2U));
++	v |= (2U << (pin * 2U));
++	mmio_write_32(base + GPIO_OSPEEDR, v);
++
++	v = mmio_read_32(base + GPIO_PUPDR);
++	v &= ~(3U << (pin * 2U));
++	mmio_write_32(base + GPIO_PUPDR, v);
++
++	if (pin < 8U) {
++		v = mmio_read_32(base + GPIO_AFRL);
++		v &= ~(0xFU << (pin * 4U));
++		v |= (af << (pin * 4U));
++		mmio_write_32(base + GPIO_AFRL, v);
++	} else {
++		v = mmio_read_32(base + GPIO_AFRH);
++		v &= ~(0xFU << ((pin - 8U) * 4U));
++		v |= (af << ((pin - 8U) * 4U));
++		mmio_write_32(base + GPIO_AFRH, v);
++	}
++}
++
++static void gpio_set_output(uintptr_t base, uint32_t pin)
++{
++	uint32_t v;
++
++	v = mmio_read_32(base + GPIO_MODER);
++	v &= ~(3U << (pin * 2U));
++	v |= (1U << (pin * 2U));
++	mmio_write_32(base + GPIO_MODER, v);
++
++	v = mmio_read_32(base + GPIO_OTYPER);
++	v &= ~(1U << pin);
++	mmio_write_32(base + GPIO_OTYPER, v);
++
++	v = mmio_read_32(base + GPIO_OSPEEDR);
++	v &= ~(3U << (pin * 2U));
++	mmio_write_32(base + GPIO_OSPEEDR, v);
++
++	v = mmio_read_32(base + GPIO_PUPDR);
++	v &= ~(3U << (pin * 2U));
++	mmio_write_32(base + GPIO_PUPDR, v);
++}
++
++static void gpio_set(uintptr_t base, uint32_t pin, int high)
++{
++	mmio_write_32(base + GPIO_BSRR,
++		      high ? (1U << pin) : (1U << (pin + 16U)));
++}
++
++static void i2c_gpio_init(void)
++{
++	uint32_t v;
++
++	v = mmio_read_32(GPIOD_BASE + GPIO_MODER);
++	v &= ~((3U << (I2C_SCL_PIN * 2U)) | (3U << (I2C_SDA_PIN * 2U)));
++	v |= ((1U << (I2C_SCL_PIN * 2U)) | (1U << (I2C_SDA_PIN * 2U)));
++	mmio_write_32(GPIOD_BASE + GPIO_MODER, v);
++
++	v = mmio_read_32(GPIOD_BASE + GPIO_OTYPER);
++	v |= (1U << I2C_SCL_PIN) | (1U << I2C_SDA_PIN);
++	mmio_write_32(GPIOD_BASE + GPIO_OTYPER, v);
++
++	v = mmio_read_32(GPIOD_BASE + GPIO_OSPEEDR);
++	v &= ~((3U << (I2C_SCL_PIN * 2U)) | (3U << (I2C_SDA_PIN * 2U)));
++	mmio_write_32(GPIOD_BASE + GPIO_OSPEEDR, v);
++
++	v = mmio_read_32(GPIOD_BASE + GPIO_PUPDR);
++	v &= ~((3U << (I2C_SCL_PIN * 2U)) | (3U << (I2C_SDA_PIN * 2U)));
++	mmio_write_32(GPIOD_BASE + GPIO_PUPDR, v);
++
++	gpio_set(GPIOD_BASE, I2C_SCL_PIN, 1);
++	gpio_set(GPIOD_BASE, I2C_SDA_PIN, 1);
++}
++
++static void i2c_scl(int high)
++{
++	gpio_set(GPIOD_BASE, I2C_SCL_PIN, high);
++}
++
++static void i2c_sda(int high)
++{
++	gpio_set(GPIOD_BASE, I2C_SDA_PIN, high);
++}
++
++static void i2c_start(void)
++{
++	i2c_sda(1);
++	udelay(5);
++	i2c_scl(1);
++	udelay(5);
++	i2c_sda(0);
++	udelay(5);
++	i2c_scl(0);
++	udelay(5);
++}
++
++static void i2c_stop(void)
++{
++	i2c_sda(0);
++	udelay(5);
++	i2c_scl(1);
++	udelay(5);
++	i2c_sda(1);
++	udelay(5);
++}
++
++static void i2c_write_byte(uint8_t byte)
++{
++	int i;
++
++	for (i = 7; i >= 0; i--) {
++		i2c_sda((byte >> i) & 1U);
++		udelay(5);
++		i2c_scl(1);
++		udelay(5);
++		i2c_scl(0);
++		udelay(5);
++	}
++
++	/* ACK clock: bridge drives SDA low while SCL is high. */
++	i2c_sda(1);
++	udelay(5);
++	i2c_scl(1);
++	udelay(5);
++	i2c_scl(0);
++	udelay(5);
++}
++
++static void sii_write(uint8_t reg, uint8_t val)
++{
++	i2c_start();
++	i2c_write_byte(0x72U);
++	i2c_write_byte(reg);
++	i2c_write_byte(val);
++	i2c_stop();
++}
++
++static void ltdc_init(void)
++{
++	unsigned int i;
++	uint32_t v;
++
++	/* GPIO bank clocks + LTDC bus/pixel clock + PLL4 Q output. */
++	mmio_write_32(RCC_BASE + RCC_MP_NS_AHB4ENSETR, 0x1FFU);
++	mmio_write_32(RCC_BASE + RCC_MP_AHB4ENSETR, 0x1FFU);
++	mmio_write_32(RCC_BASE + RCC_MP_NS_APB4ENSETR, 1U << 0);
++	mmio_write_32(RCC_BASE + RCC_MP_APB4ENSETR, 1U << 0);
++	mmio_write_32(RCC_BASE + RCC_PLL4CR,
++		      mmio_read_32(RCC_BASE + RCC_PLL4CR) | (1U << 5));
++	/* Force PLL4 Q = 7: 594MHz / (7+1) = 74.25MHz for 720p60. */
++	v = mmio_read_32(RCC_BASE + RCC_PLL4CFGR2);
++	v &= ~(0x7FU << 8);
++	v |= (7U << 8);
++	mmio_write_32(RCC_BASE + RCC_PLL4CFGR2, v);
++	mmio_write_32(RCC_BASE + RCC_AHB4RSTCLRR, 0x1FFU);
++	mmio_write_32(RCC_BASE + RCC_APB4RSTCLRR, 1U << 0);
++	udelay(100);
++
++	for (i = 0; i < sizeof(ltdc_pins) / sizeof(ltdc_pins[0]); i++)
++		gpio_set_af(ltdc_pins[i].bank, ltdc_pins[i].pin,
++			    ltdc_pins[i].af);
++
++	/* 1280x720p60, same values as the working U-Boot LTDC setup. */
++	mmio_write_32(LTDC_BASE + LTDC_SSCR, 0x00270004U);
++	mmio_write_32(LTDC_BASE + LTDC_BPCR, 0x01030018U);
++	mmio_write_32(LTDC_BASE + LTDC_AWCR, 0x060302E8U);
++	mmio_write_32(LTDC_BASE + LTDC_TWCR, 0x067102EDU);
++	mmio_write_32(LTDC_BASE + LTDC_BCCR, 0x00000000U); /* black background */
++	mmio_write_32(LTDC_BASE + LTDC_LIPCR, 0x000002E9U);
++	mmio_write_32(LTDC_BASE + LTDC_GCR, 0xC0002221U);
++}
++
++static void sii9022_init(void)
++{
++	static const uint8_t video[10] = {
++		0x01, 0x1D, 0x3C, 0x00, 0x00, 0x05, 0xD0, 0x02, 0x60, 0x00
++	};
++	static const uint8_t avi[14] = {
++		0x6B, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00,
++		0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00
++	};
++	unsigned int i;
++
++	gpio_set_output(GPIOI_BASE, SII_RESET_PIN);
++	gpio_set(GPIOI_BASE, SII_RESET_PIN, 0);
++	udelay(200);
++	gpio_set(GPIOI_BASE, SII_RESET_PIN, 1);
++	mdelay(10);
++
++	i2c_gpio_init();
++	sii_write(0xC7U, 0x00U);
++
++	sii_write(0x1EU, 0x00U);
++	sii_write(0x1AU, 0x00U); /* DVI mode: skip HDCP/AVI handshake */
++
++	for (i = 0; i < sizeof(video); i++)
++		sii_write((uint8_t)i, video[i]);
++
++	for (i = 0; i < sizeof(avi); i++)
++		sii_write((uint8_t)(0x0CU + i), avi[i]);
++}
++
++/* Called from bl2_el3_plat_arch_setup() before eMMC/FIP I/O setup. */
++void bl2_display_init(void)
++{
++	ltdc_init();
++	sii9022_init();
++	NOTICE("BL2: early HDMI 720p60 started\n");
++}
++
++/*
++ * Load the 1280x720 RGB565 logo from the fip-a partition tail (LBA 0x1800)
++ * directly into the fixed LTDC framebuffer (0xC7100000) and enable layer 1.
++ * U-Boot skips video probe/splash and Linux simpledrm reuses the same buffer,
++ * so the logo stays on screen from BL2 until the kernel's fbcon logo/login.
++ */
++void bl2_display_logo(void)
++{
++	const struct {
++		uint32_t magic;
++		uint32_t width;
++		uint32_t height;
++		uint32_t payload_len;
++	} *hdr = (const void *)GK_LOGO_SCRATCH;
++	const uint8_t *src;
++	uint16_t *dst = (uint16_t *)GK_FB_BASE;
++	uint32_t payload_len, read_len, off, remaining;
++
++	/* Read the 512-byte logo header first. */
++	if (mmc_read_blocks(GK_LOGO_LBA, GK_LOGO_SCRATCH, 512U) != 512U ||
++	    hdr->magic != GK_LOGO_MAGIC ||
++	    hdr->width != GK_LOGO_WIDTH || hdr->height != GK_LOGO_HEIGHT ||
++	    hdr->payload_len == 0U || hdr->payload_len > GK_LOGO_MAX_BLOB) {
++		NOTICE("BL2: logo header read failed\n");
++		return;
++	}
++
++	payload_len = hdr->payload_len;
++	read_len = (payload_len + 511U) & ~511U;
++	src = (const uint8_t *)(GK_LOGO_SCRATCH + 512U);
++	if (mmc_read_blocks(GK_LOGO_LBA + 1, GK_LOGO_SCRATCH + 512U,
++			    read_len) != read_len) {
++		NOTICE("BL2: logo data read failed\n");
++		return;
++	}
++
++	/* RLE decode: runs of (u16 count, u16 RGB565 pixel), 4 bytes each. */
++	remaining = GK_LOGO_PIXELS;
++	for (off = 0U; (off + 4U) <= payload_len && remaining > 0U; off += 4U) {
++		uint32_t cnt = (uint32_t)src[off] | ((uint32_t)src[off + 1U] << 8);
++		uint16_t px = (uint16_t)((uint32_t)src[off + 2U] |
++					 ((uint32_t)src[off + 3U] << 8));
++
++		if (cnt > remaining)
++			cnt = remaining;
++		remaining -= cnt;
++		while (cnt-- != 0U)
++			*dst++ = px;
++	}
++	flush_dcache_range(GK_FB_BASE, GK_LOGO_SIZE);
++
++	/* Same LTDC L1 setup values U-Boot used for 1280x720 RGB565. */
++	mmio_write_32(LTDC_BASE + LTDC_L1WHPCR, 0x06030104U);
++	mmio_write_32(LTDC_BASE + LTDC_L1WVPCR, 0x02E80019U);
++	mmio_write_32(LTDC_BASE + LTDC_L1PFCR, 0x00000004U);
++	mmio_write_32(LTDC_BASE + LTDC_L1CACR, 0x000000FFU);
++	mmio_write_32(LTDC_BASE + LTDC_L1DCCR, 0xFFFFFFFFU);
++	mmio_write_32(LTDC_BASE + LTDC_L1BFCR, 0x00000405U);
++	mmio_write_32(LTDC_BASE + LTDC_L1CFBAR, GK_FB_BASE);
++	mmio_write_32(LTDC_BASE + LTDC_L1CFBLR, 0x0A000A07U);
++	mmio_write_32(LTDC_BASE + LTDC_L1CFBLNR, GK_LOGO_HEIGHT);
++	mmio_write_32(LTDC_BASE + LTDC_L1CR, 0x00000001U);
++	mmio_write_32(LTDC_BASE + LTDC_SRCR, 0x00000001U);
++	NOTICE("BL2: logo 1280x720 RGB565 drawn\n");
++}
+diff --git a/plat/st/stm32mp1/bl2_plat_setup.c b/plat/st/stm32mp1/bl2_plat_setup.c
+index bfb1f60da..a97da04c9 100644
+--- a/plat/st/stm32mp1/bl2_plat_setup.c
++++ b/plat/st/stm32mp1/bl2_plat_setup.c
+@@ -169,6 +169,9 @@ void bl2_el3_early_platform_setup(u_register_t arg0,
+ 	stm32mp_save_boot_ctx_address(arg0);
+ }
+ 
++void bl2_display_init(void);
++void bl2_display_logo(void);
++
+ void bl2_platform_setup(void)
+ {
+ 	int ret;
+@@ -207,6 +210,11 @@ void bl2_platform_setup(void)
+ 		ERROR("DDR mapping: error %d\n", ret);
+ 		panic();
+ 	}
++
++#if STM32MP_EMMC
++	/* DDR is mapped and eMMC is ready: draw the logo before loading FIP images. */
++	bl2_display_logo();
++#endif
+ }
+ 
+ #if STM32MP15
+@@ -511,6 +519,16 @@ skip_console_init:
+ 
+ 	fconf_populate("TB_FW", STM32MP_DTB_BASE);
+ 
++#if STM32MP_EMMC
++	/*
++	 * GK early HDMI: start 720p60 LTDC + SiI9022 output before eMMC/FIP
++	 * I/O setup so the HDMI monitor can lock while BL2 finishes loading
++	 * images and U-Boot starts.  U-Boot sees LTDCEN/chip-id already set
++	 * and keeps the signal alive.
++	 */
++	bl2_display_init();
++#endif
++
+ 	if (stm32mp_skip_boot_device_after_standby()) {
+ 		bl_mem_params_node_t *bl_mem_params = get_bl_mem_params_node(FW_CONFIG_ID);
+ 
+diff --git a/plat/st/stm32mp1/platform.mk b/plat/st/stm32mp1/platform.mk
+index e65443be8..bd40b7f25 100644
+--- a/plat/st/stm32mp1/platform.mk
++++ b/plat/st/stm32mp1/platform.mk
+@@ -284,7 +284,8 @@ BL2_SOURCES		+=	plat/st/stm32mp1/plat_bl2_mem_params_desc.c		\
+ 				plat/st/stm32mp1/stm32mp1_fconf_firewall.c
+ 
+ BL2_SOURCES		+=	drivers/st/crypto/stm32_hash.c				\
+-				plat/st/stm32mp1/bl2_plat_setup.c
++				plat/st/stm32mp1/bl2_plat_setup.c			\
++				plat/st/stm32mp1/bl2_display.c
+ 
+ ifeq ($(STM32MP13),1)
+ BL2_SOURCES		+=	drivers/st/mce/stm32_mce.c

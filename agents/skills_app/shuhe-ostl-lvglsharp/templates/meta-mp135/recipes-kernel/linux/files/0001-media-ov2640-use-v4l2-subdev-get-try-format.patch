@@ -1,0 +1,14 @@
+--- a/drivers/media/i2c/ov2640.c
++++ b/drivers/media/i2c/ov2640.c
+@@ -994,7 +994,10 @@
+ 		/* select format */
+ 		priv->cfmt_code = mf->code;
+ 	} else {
+-		sd_state->pads->try_fmt = *mf;
++		struct v4l2_mbus_framefmt *try_fmt;
++
++		try_fmt = v4l2_subdev_get_try_format(sd, sd_state, 0);
++		*try_fmt = *mf;
+ 	}
+ out:
+ 	mutex_unlock(&priv->lock);

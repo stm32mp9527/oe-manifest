@@ -1,0 +1,27 @@
+#!/bin/sh
+# Sync the MP13 clock from the host PC (UTC endpoint).
+# The PC time server returns: YYYY-MM-DD HH:MM:SS in UTC.
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+export PATH
+
+rm -f /run/time-sync.ok
+
+T=""
+i=0
+while [ "$i" -lt 15 ]; do
+    T=$(wget -q -T 2 -O - http://10.0.0.10:8080/time 2>/dev/null)
+    [ -n "$T" ] && break
+    i=$((i + 1))
+    sleep 1
+done
+
+if [ -n "$T" ]; then
+    if date -u -s "$T" >/dev/null 2>&1; then
+        echo "$T" > /run/time-sync.ok
+    fi
+fi
+
+# This rootfs has no /dev/rtc0 even though the driver registered rtc0.
+# Create the node and persist the clock if the RTC is backed.
+[ -e /dev/rtc0 ] || mknod /dev/rtc0 c 253 0 2>/dev/null
+hwclock -f /dev/rtc0 -w >/dev/null 2>&1 || true

@@ -1,0 +1,15 @@
+[Unit]
+Description=GK HDMI login fallback (skipped when gk-early-init already started agetty)
+DefaultDependencies=no
+After=local-fs.target
+Before=shutdown.target
+# gk-early-init already starts the tty1 agetty at kernel ~1s and writes this
+# marker on devtmpfs; keep this unit only as a fallback if early-init is not used.
+ConditionPathExists=!/dev/gk-early-agetty-loop.pid
+
+[Service]
+Type=simple
+ExecStart=/sbin/agetty --noclear -l /usr/bin/gk-login-clear tty1 linux
+
+[Install]
+WantedBy=multi-user.target

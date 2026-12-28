@@ -1,0 +1,14 @@
+[Unit]
+Description=V10 one-shot SDR (PF12 / 5 MS/s)
+DefaultDependencies=no
+After=local-fs.target
+Before=getty@tty1.service
+
+[Service]
+Type=simple
+EnvironmentFile=-/etc/v10-panel-flip
+ExecStart=/root/mp13-sdr-once.sh
+ExecStopPost=/usr/bin/v10-dashboard-resume
+Restart=no
+StandardOutput=journal
+StandardError=journal

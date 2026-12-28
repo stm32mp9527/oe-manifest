@@ -1,0 +1,43 @@
+SUMMARY = "meta-mp135: per-board kernel DTS + config fragment"
+DESCRIPTION = "把 board-dts/<machine>/kernel.dts 及其板级 dtsi 装进内核源码树，并追加板级内核配置片段"
+LICENSE = "MIT"
+
+MP135_DTS ??= ""
+MP135_DTS_DIR ??= "${MACHINE}"
+MP135_ACTIVE = "${@'1' if d.getVar('MP135_DTS') else '0'}"
+
+# 板级 DTS 依赖的自定义 dtsi（每块板自己一套，互不共用）
+MP135_KERNEL_DTSI = "stm32mp135-test.dtsi stm32mp131-test.dtsi stm32mp133-test.dtsi stm32mp13-test-pinctrl.dtsi"
+
+FILESEXTRAPATHS:prepend := "${MP135_LAYERDIR}/recipes-kernel/linux/files:${MP135_LAYERDIR}/recipes-bsp/board-dts:"
+
+SRC_URI += "${@'' if d.getVar('MP135_ACTIVE') != '1' else ' '.join('file://%s/%s' % (d.getVar('MP135_DTS_DIR'), f) for f in ['kernel.dts', 'kernel.cfg'] + (d.getVar('MP135_KERNEL_DTSI') or '').split())}"
+
+# 内核配置片段：每个板目录一份 kernel.cfg。
+# 必须用 :append（meta-st 用的是 KERNEL_CONFIG_FRAGMENTS:arm = "..."，:arm 会替换 base 值）。
+KERNEL_CONFIG_FRAGMENTS:append = "${@'' if d.getVar('MP135_ACTIVE') != '1' else ' ' + d.getVar('WORKDIR') + '/' + d.getVar('MP135_DTS_DIR') + '/kernel.cfg'}"
+
+do_configure:prepend() {
+    if [ "${MP135_ACTIVE}" != "1" ]; then
+        return 0
+    fi
+
+    install -m 0644 "${WORKDIR}/${MP135_DTS_DIR}/kernel.dts" "${S}/arch/arm/boot/dts/st/${MP135_DTS}.dts"
+
+    # 板级 dtsi：每块板一套，装进内核 dts 目录
+    for f in ${MP135_KERNEL_DTSI}; do
+        install -m 0644 "${WORKDIR}/${MP135_DTS_DIR}/$f" "${S}/arch/arm/boot/dts/st/$f"
+    done
+
+    # 登记 dtb，否则 dts Makefile 不会编它
+    if ! grep -q "${MP135_DTS}.dtb" "${S}/arch/arm/boot/dts/st/Makefile"; then
+        awk -v d="${MP135_DTS}" '{ print } /stm32mp135f-dk\.dtb/ && !done { print "\t" d ".dtb \\"; done = 1 }' \
+            "${S}/arch/arm/boot/dts/st/Makefile" > "${S}/arch/arm/boot/dts/st/Makefile.new"
+        mv "${S}/arch/arm/boot/dts/st/Makefile.new" "${S}/arch/arm/boot/dts/st/Makefile"
+    fi
+}
+
+# 2026-11-16 GK_MP135 V01: OV2640 并口摄像头
+# ST 6.6 内核把 v4l2_subdev_pad_config.try_fmt 移除了，ov2640.c 这一行还是旧 API；
+# 用 v4l2_subdev_get_try_format(sd, sd_state, 0) 取 try format。只影响启用 OV2640 的板。
+SRC_URI:append = "${@' file://0001-media-ov2640-use-v4l2-subdev-get-try-format.patch' if d.getVar('MP135_ACTIVE') == '1' else ''}"

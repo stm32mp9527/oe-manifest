@@ -1,0 +1,28 @@
+#!/bin/sh
+# Early dashboard supervisor launched by v10-early-init before systemd is up.
+# Keeps the normal dashboard behavior (auto restart on crash) while skipping
+# the ~1.8 s systemd unit-load wait.  Stopped explicitly by v10-dashboard-stop
+# before SDR/TERMINAL take over fb0; systemd mp13-dashboard.service is still
+# used after SDR/TERMINAL exits.
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+export PATH
+FLIP_X=0
+FLIP_Y=1
+INVERT_X=0
+INVERT_Y=1
+[ -f /etc/v10-panel-flip ] && . /etc/v10-panel-flip
+INVERT_X=${INVERT_X:-0}
+INVERT_Y=${INVERT_Y:-$FLIP_Y}
+export GK_INVERT_X=$INVERT_X GK_INVERT_Y=$INVERT_Y GK_FLIP_X=$FLIP_X GK_FLIP_Y=$FLIP_Y
+rm -f /dev/v10-dashboard.stop
+echo $$ > /dev/v10-dashboard-sup.pid
+while [ ! -e /dev/v10-dashboard.stop ]; do
+    /usr/bin/mp13-dashboard &
+    pid=$!
+    echo "$pid" > /dev/v10-dashboard.pid
+    wait "$pid"
+    [ -e /dev/v10-dashboard.stop ] && break
+    sleep 1
+done
+rm -f /dev/v10-dashboard-sup.pid /dev/v10-dashboard.pid
+exit 0

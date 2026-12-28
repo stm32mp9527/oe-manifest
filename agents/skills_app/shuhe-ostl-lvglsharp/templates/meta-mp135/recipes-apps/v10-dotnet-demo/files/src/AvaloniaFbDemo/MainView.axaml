@@ -1,0 +1,102 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="AvaloniaFbDemo.MainView">
+  <Grid RowDefinitions="Auto,*,Auto" Margin="24,18,24,14" Background="#0B111C">
+    <Grid.Styles>
+      <Style Selector="Border.card">
+        <Setter Property="Background" Value="#121C2B"/>
+        <Setter Property="BorderBrush" Value="#243A52"/>
+        <Setter Property="BorderThickness" Value="1"/>
+        <Setter Property="CornerRadius" Value="8"/>
+        <Setter Property="Padding" Value="16"/>
+      </Style>
+      <Style Selector="TextBlock.label">
+        <Setter Property="Foreground" Value="#8C97A8"/>
+        <Setter Property="FontSize" Value="12"/>
+      </Style>
+      <Style Selector="TextBlock.value">
+        <Setter Property="Foreground" Value="#EDE8DC"/>
+        <Setter Property="FontSize" Value="20"/>
+        <Setter Property="FontWeight" Value="SemiBold"/>
+      </Style>
+    </Grid.Styles>
+
+    <Grid ColumnDefinitions="6,*,Auto" Margin="0,0,0,12">
+      <Border Grid.Column="0" Background="#D8342A" CornerRadius="3" Margin="0,2,14,2"/>
+      <StackPanel Grid.Column="1">
+        <TextBlock Text="STM32MP135F  ·  Avalonia UI Demo" Foreground="#EDE8DC" FontSize="25" FontWeight="Bold"/>
+        <TextBlock Text="C# + XAML  /  .NET 8  /  Linux framebuffer" Foreground="#21D4D4" FontSize="13" Margin="0,2,0,0"/>
+      </StackPanel>
+      <Border Grid.Column="2" Background="#121C2B" BorderBrush="#243A52" BorderThickness="1" CornerRadius="6" Padding="10,6" VerticalAlignment="Center">
+        <TextBlock Text="MP13xSIP V10  ·  800×480" Foreground="#8C97A8" FontSize="12"/>
+      </Border>
+    </Grid>
+
+    <Grid Grid.Row="1" ColumnDefinitions="*,12,*">
+      <Border Grid.Column="0" Classes="card">
+        <Grid RowDefinitions="Auto,Auto,*,Auto">
+          <TextBlock Text="LIVE SIGNAL / XAML CANVAS" Foreground="#EDE8DC" FontSize="16" FontWeight="SemiBold"/>
+          <TextBlock Grid.Row="1" Text="C# timer → Polyline points → Skia → fbdev" Foreground="#8C97A8" FontSize="11" Margin="0,3,0,8"/>
+          <Border Grid.Row="2" Background="#0D1725" BorderBrush="#1E3246" BorderThickness="1" CornerRadius="4">
+            <Canvas x:Name="WaveCanvas" ClipToBounds="True">
+              <Polyline x:Name="WaveLine" Stroke="#21D4D4" StrokeThickness="2"/>
+              <Line x:Name="ScanLine" Stroke="#D8342A" StrokeThickness="2" StartPoint="0,0" EndPoint="0,150"/>
+            </Canvas>
+          </Border>
+          <Grid Grid.Row="3" ColumnDefinitions="Auto,*,Auto" Margin="0,8,0,0">
+            <TextBlock x:Name="SignalInfo" Classes="label" Text="t=0.0s  /  managed UI"/>
+            <TextBlock Grid.Column="1" Classes="label" Text="CH1  200 mV/div   100 µs/div" HorizontalAlignment="Center"/>
+            <TextBlock Grid.Column="2" Classes="label" Text="PF12 / ADC"/>
+          </Grid>
+        </Grid>
+      </Border>
+
+      <Border Grid.Column="2" Classes="card">
+        <Grid RowDefinitions="Auto,Auto,Auto,*,Auto">
+          <TextBlock Text="SYSTEM / .NET RUNTIME" Foreground="#EDE8DC" FontSize="16" FontWeight="SemiBold"/>
+          <TextBlock x:Name="ClockText" Grid.Row="1" Text="00:00:00" Foreground="#EDE8DC" FontSize="46" FontWeight="Bold" Margin="0,4,0,0"/>
+          <TextBlock x:Name="DateText" Grid.Row="2" Text="2026-01-01" Foreground="#21D4D4" FontSize="13"/>
+          <StackPanel Grid.Row="3" Spacing="7" Margin="0,12,0,6">
+            <Grid ColumnDefinitions="Auto,*">
+              <TextBlock Classes="label" Text="RUNTIME" Width="76"/>
+              <TextBlock x:Name="RuntimeText" Grid.Column="1" Classes="value" FontSize="14" Text=".NET 8"/>
+            </Grid>
+            <Grid ColumnDefinitions="Auto,*">
+              <TextBlock Classes="label" Text="UPTIME" Width="76"/>
+              <TextBlock x:Name="UptimeText" Grid.Column="1" Classes="value" FontSize="14" Text="00:00:00"/>
+            </Grid>
+            <Grid ColumnDefinitions="Auto,*">
+              <TextBlock Classes="label" Text="LOAD 1M" Width="76"/>
+              <TextBlock x:Name="LoadText" Grid.Column="1" Classes="value" FontSize="14" Text="0.00"/>
+            </Grid>
+            <Grid ColumnDefinitions="Auto,*">
+              <TextBlock Classes="label" Text="MEMORY" Width="76"/>
+              <TextBlock x:Name="MemText" Grid.Column="1" Classes="value" FontSize="14" Text="0M"/>
+            </Grid>
+            <ProgressBar x:Name="MemBar" Minimum="0" Maximum="1" Height="8" Foreground="#F2C14E" Background="#1A2636"/>
+            <Grid ColumnDefinitions="Auto,*">
+              <TextBlock Classes="label" Text="NETWORK" Width="76"/>
+              <TextBlock x:Name="NetText" Grid.Column="1" Classes="value" FontSize="14" Text="end0"/>
+            </Grid>
+          </StackPanel>
+          <Border Grid.Row="4" Background="#0D1725" BorderBrush="#1E3246" BorderThickness="1" CornerRadius="4" Padding="8,6">
+            <TextBlock Text="Framebuffer backend  ·  no X11 / no Wayland" Foreground="#8C97A8" FontSize="11" HorizontalAlignment="Center"/>
+          </Border>
+        </Grid>
+      </Border>
+    </Grid>
+
+    <Grid Grid.Row="2" ColumnDefinitions="Auto,*,Auto,Auto" Margin="0,10,0,0">
+      <TextBlock Text="AVALONIA 11.3  ·  SKIA" Foreground="#21D4D4" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center"/>
+      <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="5" Margin="18,0" VerticalAlignment="Center">
+        <Border Width="26" Height="6" Background="#21D4D4" CornerRadius="3"/>
+        <Border Width="10" Height="6" Background="#D8342A" CornerRadius="3"/>
+        <Border Width="18" Height="6" Background="#EDE8DC" CornerRadius="3"/>
+        <Border Width="46" Height="6" Background="#243A52" CornerRadius="3"/>
+        <Border Width="70" Height="6" Background="#243A52" CornerRadius="3"/>
+      </StackPanel>
+      <TextBlock x:Name="FpsText" Grid.Column="2" Text="-- fps" Foreground="#48E08A" FontSize="12" Margin="0,0,12,0" VerticalAlignment="Center"/>
+      <TextBlock x:Name="FrameText" Grid.Column="3" Text="#000000" Foreground="#8C97A8" FontSize="12" VerticalAlignment="Center"/>
+    </Grid>
+  </Grid>
+</UserControl>

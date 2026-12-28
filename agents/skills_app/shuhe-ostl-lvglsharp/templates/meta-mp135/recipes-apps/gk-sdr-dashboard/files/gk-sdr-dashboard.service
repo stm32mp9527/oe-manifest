@@ -1,0 +1,19 @@
+[Unit]
+Description=GK SDR antenna dashboard
+ConditionPathExists=!/dev/gk-early-dashboard.pid
+DefaultDependencies=no
+After=local-fs.target
+Before=getty@tty1.service
+Conflicts=getty@tty1.service
+
+[Service]
+Type=simple
+ExecStartPre=/bin/sh -c 'modprobe mp135_adc_stream 2>/dev/null || insmod /root/adc/mp135_adc_stream_gk3.ko 2>/dev/null || true'
+ExecStart=/usr/bin/gk-sdr-dashboard --target 774000
+Restart=on-failure
+RestartSec=5
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=basic.target

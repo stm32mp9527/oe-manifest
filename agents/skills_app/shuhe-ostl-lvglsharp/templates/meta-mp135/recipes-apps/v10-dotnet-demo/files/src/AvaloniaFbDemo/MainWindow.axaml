@@ -1,0 +1,10 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="using:AvaloniaFbDemo"
+        x:Class="AvaloniaFbDemo.MainWindow"
+        Width="800" Height="480"
+        CanResize="False"
+        SystemDecorations="None"
+        Title="STM32MP135F Avalonia Demo">
+  <local:MainView />
+</Window>

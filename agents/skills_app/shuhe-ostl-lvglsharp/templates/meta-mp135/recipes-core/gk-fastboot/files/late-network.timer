@@ -1,0 +1,9 @@
+[Unit]
+Description=Load GK Ethernet 8s after boot
+
+[Timer]
+OnBootSec=8s
+Unit=late-network.service
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,915 @@
+// SPDX-License-Identifier: (GPL-2.0+ OR BSD-3-Clause)
+/*
+ * Copyright (C) STMicroelectronics 2021 - All Rights Reserved
+ * Author: Alexandre Torgue <alexandre.torgue@foss.st.com> for STMicroelectronics.
+ */
+
+/dts-v1/;
+
+#include <dt-bindings/gpio/gpio.h>
+#include <dt-bindings/input/input.h>
+#include <dt-bindings/leds/common.h>
+#include <dt-bindings/pwm/pwm.h>
+#include <dt-bindings/rtc/rtc-stm32.h>
+#include "stm32mp135-test.dtsi"
+#include "stm32mp13xf.dtsi"
+#include "stm32mp13-test-pinctrl.dtsi"
+
+/ {
+	model = "MP13xSIP V10 (STM32MP135F, 256MB eMMC, dual YT8531C)";
+	compatible = "shuhe,mp13xsip-v10", "st,stm32mp135";
+
+	aliases {
+		adc0 = &adc_stream1;
+		adc1 = &adc_stream2;
+		ethernet0 = &ethernet1;
+		ethernet1 = &ethernet2;
+		serial0 = &uart4;
+		serial1 = &usart1;
+		serial2 = &uart8;
+		serial3 = &usart2;
+	};
+
+	chosen {
+		stdout-path = "serial0:115200n8";
+		bootargs = "fw_devlink=permissive"; 
+		/*
+		 * Panel profile carried in DTB so one rootfs works with multiple
+		 * 800x480 RGB panels. Both 7in and 5in share the 5in timing below.
+		 * Orientation is applied in LTDC hardware from v10,ltdc-rotation:
+		 *   7in: 0x21 (ROTATE_0 | REFLECT_Y), touch Y inverted
+		 *   5in: 0x01 (ROTATE_0), touch normal
+		 * Software flip properties stay 0 (apps draw in normal orientation).
+		 * See board-dts README for the 5in DTB overrides.
+		 */
+		v10,panel-flip-x = <0>;
+		v10,panel-flip-y = <0>;
+		v10,panel-invert-x = <0>;
+		v10,panel-invert-y = <1>;
+		v10,ltdc-rotation = <0x21>;
+		#address-cells = <1>;
+		#size-cells = <1>;
+		ranges;
+
+		//framebuffer {
+			//compatible = "simple-framebuffer";
+			//clocks = <&rcc LTDC_PX>;
+			//lcd-supply =  <&scmi_v3v3_sw>;
+			//status = "disabled";
+		//};
+	};
+
+	clocks {
+		clk_ext_camera: clk-ext-camera {
+			#clock-cells = <0>;
+			compatible = "fixed-clock";
+			clock-frequency = <24000000>;
+		};
+
+		clk_mco1: clk-mco1 {
+			#clock-cells = <0>;
+			compatible = "fixed-clock";
+			clock-frequency = <24000000>;
+		};
+	};
+      memory@c0000000 {
+              device_type = "memory";
+              reg = <0xc0000000 0x10000000>;
+       };
+ 
+       reserved-memory {
+               #address-cells = <1>;
+               #size-cells = <1>;
+               ranges;
+              
+             optee_reserved@cd000000 {
+			reg = <0xcd000000 0x01000000>;
+			no-map;
+		};
+			                  
+               optee@ce000000 {
+                       reg = <0xce000000 0x02000000>;
+                       no-map;
+               };
+    };
+
+
+
+	gpio-keys {
+		compatible = "gpio-keys";
+		
+        button-wakeup {
+			label = "wake-up";
+			linux,code = <KEY_WAKEUP>;
+			interrupts-extended = <&optee 0>;
+		}; 
+	};
+
+	leds {
+		compatible = "gpio-leds";
+       /*
+		led-blue {
+			function = LED_FUNCTION_HEARTBEAT;
+			color = <LED_COLOR_ID_BLUE>;
+			gpios = <&gpioa 14 GPIO_ACTIVE_LOW>;
+			linux,default-trigger = "heartbeat";
+			default-state = "off";
+		};
+		*/
+	};
+
+	/* Stereo PWM DAC: left TIM14_CH1 (PF9), right TIM3_CH3 (PC8).
+	 * The timer MFD/pwm nodes are disabled below; this driver owns the
+	 * raw timer registers and updates CCR1/CCR3 at 48kHz.
+	 */
+	pwm_dac: pwm-dac@40001000 {
+		compatible = "demo,stm32-pwm-dac";
+		reg = <0x40001000 0x400>, <0x4c009000 0x400>;
+		reg-names = "right", "left";
+		clocks = <&rcc TIM3_K>, <&rcc TIM14_K>;
+		clock-names = "right", "left";
+		pinctrl-names = "default";
+		pinctrl-0 = <&pwm3_pc8_pins_a &pwm14_pins_a>;
+		status = "okay";
+	};
+
+	panel_backlight: panel-backlight {
+		status = "okay";
+		compatible = "pwm-backlight";
+		pwms = <&pwm2 0 50000 PWM_POLARITY_INVERTED>;
+		brightness-levels = <0 16 22 30 40 55 75 102 138 188 255>;
+		default-brightness-level = <0>;
+		enable-gpios = <&gpiod 12 GPIO_ACTIVE_HIGH>;
+		power-supply = <&v3v3_ao>;
+	};
+
+	panel_rgb: panel-rgb {
+		compatible = "panel-dpi";
+		backlight = <&panel_backlight>;
+		power-supply = <&v3v3_ao>;
+		data-mapping = "rgb888";
+		default-on;
+		status = "okay";
+
+		width-mm = <154>;
+		height-mm = <86>;
+
+		port {
+			panel_in_rgb: endpoint {
+				remote-endpoint = <&ltdc_out_rgb>;
+			};
+		};
+
+		panel-timing {
+			/* Unified 5in timing: validated on both 7in and 5in */
+			clock-frequency = <33333333>;
+			hactive = <800>;
+			vactive = <480>;
+			hsync-len = <36>;
+			hfront-porch = <180>;
+			hback-porch = <40>;
+			vsync-len = <13>;
+			vfront-porch = <22>;
+			vback-porch = <10>;
+			hsync-active = <0>;
+			vsync-active = <0>;
+			de-active = <1>;
+			pixelclk-active = <1>;
+		};
+	};
+
+	hdmi: connector {
+		compatible = "hdmi-connector";
+		label = "hdmi";
+		type = "a";
+
+		port {
+			hdmi_connector_in: endpoint {
+				remote-endpoint = <&sii9022_out>;
+			};
+		};
+	};
+
+
+	v3v3_ao: v3v3-ao {
+		compatible = "regulator-fixed";
+		regulator-name = "v3v3_ao";
+		regulator-min-microvolt = <3300000>;
+		regulator-max-microvolt = <3300000>;
+		regulator-always-on;
+	};
+
+	v3v3_hdmi: v3v3-hdmi {
+		compatible = "regulator-fixed";
+		regulator-name = "v3v3_hdmi";
+		regulator-min-microvolt = <3300000>;
+		regulator-max-microvolt = <3300000>;
+		regulator-always-on;
+		regulator-boot-on;
+	};
+
+	v1v2_hdmi: v1v2-hdmi {
+		compatible = "regulator-fixed";
+		regulator-name = "v1v2_hdmi";
+		regulator-min-microvolt = <1200000>;
+		regulator-max-microvolt = <1200000>;
+		regulator-always-on;
+		regulator-boot-on;
+	};
+
+	vdd_usb: vdd-usb {
+		compatible = "regulator-fixed";
+		regulator-name = "vdd_usb";
+		regulator-min-microvolt = <3300000>;
+		regulator-max-microvolt = <3300000>;
+		regulator-always-on;
+	};
+
+
+	/* wifi_pwrseq removed */
+};
+
+&adc_1 {
+	/*
+	 * ADC1 is handed to the high-rate stream driver below.  V10 uses PF12
+	 * (ADC1_INP6, channel 6) on the 40-pin header; there is no IIO consumer,
+	 * so disabling the IIO instance loses no function.
+	 */
+	pinctrl-names = "default";
+	pinctrl-0 = <&adc1_in6_pins_a>;
+	vdda-supply = <&scmi_vdd_adc>;
+	vref-supply = <&scmi_vdd_adc>;
+	status = "disabled";
+	adc1: adc@0 {
+		status = "okay";
+		/* PF12 = 40-pin header ADC input (ADC1_INP6, channel 6). */
+		channel@6 {
+			reg = <6>;
+			st,min-sample-time-ns = <5000>;
+		};
+	};
+};
+
+&arm_wdt {
+	timeout-sec = <32>;
+	status = "okay";
+};
+
+&crc1 {
+	status = "okay";
+};
+
+&cryp {
+	status = "okay";
+};
+
+&dcmipp {
+	/* status = "okay"; -- 板子无摄像头，禁用 DCMIPP 释放 PD11 给 ETH2 */
+	status = "disabled";
+	pinctrl-names = "default", "sleep";
+	pinctrl-0 = <&dcmipp_pins_a>;
+	pinctrl-1 = <&dcmipp_sleep_pins_a>;
+	port {
+		dcmipp_0: endpoint {
+			remote-endpoint = <&mipid02_2>;
+			bus-width = <8>;
+			hsync-active = <0>;
+			vsync-active = <0>;
+			pclk-sample = <0>;
+			pclk-max-frequency = <120000000>;
+		};
+	};
+};
+
+&dts {
+	status = "okay";
+};
+
+&ethernet1 {
+	status = "okay";
+	assigned-clocks = <&rcc ETH1CK_K>;
+	assigned-clock-rates = <125000000>;
+	pinctrl-0 = <&eth1_pins_mx>;
+	pinctrl-1 = <&eth1_sleep_pins_mx>;
+	pinctrl-names = "default", "sleep";
+	phy-mode = "rgmii-txid";
+	max-speed = <1000>;
+	phy-handle = <&phy0_eth1>;
+	nvmem-cells = <&ethernet_mac1_address>;
+	nvmem-cell-names = "mac-address";
+	st,ext-phyclk;
+
+	mdio {
+		#address-cells = <1>;
+		#size-cells = <0>;
+		compatible = "snps,dwmac-mdio";
+
+		phy0_eth1: ethernet-phy@0 {
+			reset-gpios = <&gpioa 6 GPIO_ACTIVE_LOW>;
+			reset-assert-us = <200000>;
+			reset-deassert-us = <500000>;
+			interrupt-parent = <&gpioa>;
+			interrupts = <14 IRQ_TYPE_LEVEL_LOW>;
+			reg = <0>;
+			max-speed = <1000>;
+			rx-internal-delay-ps = <1950>;
+			tx-internal-delay-ps = <0>;
+			wakeup-source;
+		};
+	};
+};
+
+&ethernet2 {
+	status = "okay";
+	assigned-clocks = <&rcc ETH2CK_K>;
+	assigned-clock-rates = <125000000>;
+	pinctrl-0 = <&eth2_pins_mx>;
+	pinctrl-1 = <&eth2_sleep_pins_mx>;
+	pinctrl-names = "default", "sleep";
+	phy-mode = "rgmii-txid";
+	max-speed = <1000>;
+	phy-handle = <&phy0_eth2>;
+	st,ext-phyclk;
+	nvmem-cells = <&ethernet_mac2_address>;
+	nvmem-cell-names = "mac-address";
+	mdio {
+		#address-cells = <1>;
+		#size-cells = <0>;
+		compatible = "snps,dwmac-mdio";
+		phy0_eth2: ethernet-phy@0 {
+			reset-gpios = <&gpioa 13 GPIO_ACTIVE_LOW>;
+			reset-assert-us = <200000>;
+			reset-deassert-us = <500000>;
+			interrupt-parent = <&gpioa>;
+			interrupts = <3 IRQ_TYPE_LEVEL_LOW>;
+			reg = <0>;
+			max-speed = <1000>;
+			rx-internal-delay-ps = <1950>;
+			tx-internal-delay-ps = <0>;
+			wakeup-source;
+		};
+	};
+};
+
+&i2c1 {
+	pinctrl-names = "default", "sleep";
+	pinctrl-0 = <&i2c1_pins_a>;
+	pinctrl-1 = <&i2c1_sleep_pins_a>;
+	i2c-scl-rising-time-ns = <100>;
+	i2c-scl-falling-time-ns = <7>;
+	clock-frequency = <100000>;
+	status = "disabled";
+	/* spare dmas for other usage */
+	/delete-property/dmas;
+	/delete-property/dma-names;
+	/delete-property/i2c-analog-filter;
+
+	//mcp23017: pinctrl@21 {
+	//	compatible = "microchip,mcp23017";
+	//	reg = <0x21>;
+	//	gpio-controller;
+	//	#gpio-cells = <2>;
+	//	interrupts = <12 IRQ_TYPE_LEVEL_LOW>;
+	//	interrupt-parent = <&gpiog>;
+	//	pinctrl-names = "default";
+	//	pinctrl-0 = <&mcp23017_pins_a>;
+	//	interrupt-controller;
+	//	#interrupt-cells = <2>;
+	//	microchip,irq-mirror;
+	//};
+
+	hdmi-transmitter@39 {
+		compatible = "sil,sii9022";
+		reg = <0x39>;
+		iovcc-supply = <&v3v3_hdmi>;
+		cvcc12-supply = <&v1v2_hdmi>;
+		reset-gpios = <&gpioi 2 GPIO_ACTIVE_LOW>;
+		interrupts = <0 IRQ_TYPE_EDGE_FALLING>;
+		interrupt-parent = <&gpioi>;
+		status = "disabled";
+
+		ports {
+			#address-cells = <1>;
+			#size-cells = <0>;
+			port@0 {
+				reg = <0>;
+				sii9022_in: endpoint@0 {
+					reg = <0>;
+					remote-endpoint = <&ltdc_out_rgb>;
+				};
+			};
+			port@1 {
+				reg = <1>; 
+				sii9022_out: endpoint {
+					remote-endpoint = <&hdmi_connector_in>;
+				};
+			};
+		};
+	};
+	};
+
+	/*typec@53 {
+		compatible = "st,stm32g0-typec";
+		reg = <0x53>;
+		/* Alert pin on PI2 (PWR wakeup pin), managed by optee *//*
+		interrupts-extended = <&optee 1>;
+		firmware-name = "stm32g0-ucsi.mp135f-dk.fw";
+		wakeup-source;
+		connector {
+			compatible = "usb-c-connector";
+			label = "USB-C";
+
+			port {
+				con_usb_c_g0_ep: endpoint {
+					remote-endpoint = <&usbotg_hs_ep>;
+				};
+			};
+		};
+	};*/
+
+&i2c5 {
+	pinctrl-names = "default", "sleep";
+	pinctrl-0 = <&i2c5_pins_a>;
+	pinctrl-1 = <&i2c5_sleep_pins_a>;
+	i2c-scl-rising-time-ns = <170>;
+	i2c-scl-falling-time-ns = <5>;
+	clock-frequency = <400000>;
+	status = "disabled";
+	/* spare dmas for other usage */
+	/delete-property/dmas;
+	/delete-property/dma-names;
+
+	stmipi: stmipi@14 {
+		compatible = "st,st-mipid02";
+		reg = <0x14>;
+		status = "okay";
+		clocks = <&clk_mco1>;
+		clock-names = "xclk";
+		VDDE-supply = <&scmi_v1v8_periph>;
+		VDDIN-supply = <&scmi_v1v8_periph>;
+		//reset-gpios = <&mcp23017 2 (GPIO_ACTIVE_LOW | GPIO_PUSH_PULL)>;
+
+		ports {
+			#address-cells = <1>;
+			#size-cells = <0>;
+			port@0 {
+				reg = <0>;
+
+				mipid02_0: endpoint {
+					data-lanes = <1 2>;
+					lane-polarities = <0 0 0>;
+					remote-endpoint = <&gc2145_ep>;
+				};
+			};
+			port@2 {
+				reg = <2>;
+
+				mipid02_2: endpoint {
+					bus-width = <8>;
+					hsync-active = <0>;
+					vsync-active = <0>;
+					pclk-sample = <0>;
+					remote-endpoint = <&dcmipp_0>;
+				};
+			};
+		};
+	};
+
+	gc2145: gc2145@3c {
+		compatible = "galaxycore,gc2145";
+		reg = <0x3c>;
+		clocks = <&clk_ext_camera>;
+		iovdd-supply = <&scmi_v3v3_sw>;
+		avdd-supply = <&scmi_v3v3_sw>;
+		dvdd-supply = <&scmi_v3v3_sw>;
+		//powerdown-gpios = <&mcp23017 3 (GPIO_ACTIVE_LOW | GPIO_PUSH_PULL)>;
+		//reset-gpios = <&mcp23017 4 (GPIO_ACTIVE_LOW | GPIO_PUSH_PULL)>;
+		status = "okay";
+
+		port {
+			gc2145_ep: endpoint {
+				remote-endpoint = <&mipid02_0>;
+				clock-lanes = <0>;
+				data-lanes = <1 2>;
+				link-frequencies = /bits/ 64 <120000000 192000000 240000000>;
+			};
+		};
+	};
+
+	ov5640: camera@3c {
+		compatible = "ovti,ov5640";
+		reg = <0x3c>;
+		clocks = <&clk_ext_camera>;
+		clock-names = "xclk";
+		DOVDD-supply = <&scmi_v3v3_sw>;
+		status = "disabled";
+		//powerdown-gpios = <&mcp23017 3 (GPIO_ACTIVE_LOW | GPIO_PUSH_PULL)>;
+		//reset-gpios = <&mcp23017 4 (GPIO_ACTIVE_LOW | GPIO_PUSH_PULL)>;
+
+		port {
+			ov5640_0: endpoint {
+				/*remote-endpoint = <&mipid02_0>;*/
+				clock-lanes = <0>;
+				data-lanes = <1 2>;
+			};
+		};
+	};
+
+
+};
+
+&ltdc {
+	pinctrl-names = "default", "sleep";
+	pinctrl-0 = <&ltdc_pins_mx>;
+	pinctrl-1 = <&ltdc_sleep_pins_mx>;
+	default-on;
+	status = "okay";
+
+	port {
+		#address-cells = <1>;
+		#size-cells = <0>;
+		ltdc_out_rgb: endpoint@0 {
+			reg = <0>;
+			remote-endpoint = <&panel_in_rgb>;
+		};
+	};
+};
+
+&rtc {
+	st,lsco = <RTC_OUT2_RMP>;
+	pinctrl-0 = <&rtc_out2_rmp_pins_a>;
+	pinctrl-names = "default";
+	status = "okay";
+};
+
+&scmi_regu {
+	scmi_vddcpu: regulator@6 {
+		reg = <VOLTD_SCMI_STPMIC1_BUCK1>;
+		regulator-name = "vddcpu";
+	};
+	scmi_vdd: regulator@8 {
+		reg = <VOLTD_SCMI_STPMIC1_BUCK3>;
+		regulator-name = "vdd";
+	};
+	scmi_vddcore: regulator@9 {
+		reg = <VOLTD_SCMI_STPMIC1_BUCK4>;
+		regulator-name = "vddcore";
+	};
+	scmi_vdd_adc: regulator@a {
+		reg = <VOLTD_SCMI_STPMIC1_LDO1>;
+		regulator-name = "vdd_adc";
+	};
+	scmi_vdd_usb: regulator@d {
+		reg = <VOLTD_SCMI_STPMIC1_LDO4>;
+		regulator-name = "vdd_usb";
+	};
+	scmi_vdd_sd: regulator@e {
+		reg = <VOLTD_SCMI_STPMIC1_LDO5>;
+		regulator-name = "vdd_sd";
+	};
+	scmi_v1v8_periph: regulator@f {
+		reg = <VOLTD_SCMI_STPMIC1_LDO6>;
+		regulator-name = "v1v8_periph";
+	};
+	scmi_v3v3_sw: regulator@13 {
+		reg = <VOLTD_SCMI_STPMIC1_PWR_SW2>;
+		regulator-name = "v3v3_sw";
+	};
+};
+
+&sdmmc1 {
+	pinctrl-names = "default", "opendrain", "sleep";
+	pinctrl-0 = <&sdmmc1_b4_pins_a &sdmmc1_clk_pins_a>;
+	pinctrl-1 = <&sdmmc1_b4_od_pins_a &sdmmc1_clk_pins_a>;
+	pinctrl-2 = <&sdmmc1_b4_sleep_pins_a>;
+	cd-gpios = <&gpioh 4 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)>;
+	disable-wp;
+	st,neg-edge;
+	bus-width = <4>;
+	vmmc-supply = <&scmi_vdd_sd>;
+	/* PC8/PC9 are used for the right PWM channel (TIM3_CH3/CH4);
+	 * the rootfs is on eMMC, so the SD card slot is disabled for this demo.
+	 */
+	status = "disabled";
+}; 
+
+/*
+ * SDMMC2 configuration for eMMC support.
+ * Original SDMMC1 configuration is inherited from parent DTSI files.
+ */
+&sdmmc2 {
+	pinctrl-names = "default", "opendrain", "sleep";
+	pinctrl-0 = <&sdmmc2_b4_pins_a &sdmmc2_clk_pins_a>;
+	pinctrl-1 = <&sdmmc2_b4_od_pins_a &sdmmc2_clk_pins_a>;
+	pinctrl-2 = <&sdmmc2_b4_sleep_pins_a>;
+	non-removable;
+    st,neg-edge;
+    bus-width = <4>;
+	vmmc-supply = <&v3v3_ao>;
+	#address-cells = <1>;
+	#size-cells = <0>;
+	status = "okay";
+};
+
+&spi5 {
+	pinctrl-names = "default", "sleep";
+	pinctrl-0 = <&spi5_pins_a>;
+	pinctrl-1 = <&spi5_sleep_pins_a>;
+	sram = <&spi5_dma_pool>;
+	status = "disabled";
+};
+
+&sram2 {
+	spi5_dma_pool: dma-sram@1000 {
+		reg = <0x1000 0x1000>;
+		pool;
+	};
+};
+
+&timers2 {
+	/delete-property/dmas;
+	/delete-property/dma-names;
+	status = "okay";
+	pwm2: pwm {
+		pinctrl-0 = <&pwm2_pins_a>;
+		pinctrl-1 = <&pwm2_sleep_pins_a>;
+		pinctrl-names = "default", "sleep";
+		status = "okay";
+	};
+};
+
+&timers1 {
+	/* spare dmas for other usage */
+	/delete-property/dmas;
+	/delete-property/dma-names;
+	status = "disabled";
+	pwm1: pwm {
+		pinctrl-0 = <&pwm1_ch3n_pins_a>;
+		pinctrl-1 = <&pwm1_ch3n_sleep_pins_a>;
+		pinctrl-names = "default", "sleep";
+		status = "disabled";
+	};
+};
+
+&timers3 {
+	/delete-property/dmas;
+	/delete-property/dma-names;
+	status = "disabled";
+	counter {
+		status = "disabled";
+	};
+	pwm3: pwm {
+		pinctrl-0 = <&pwm3_pc8_pins_a>;
+		pinctrl-1 = <&pwm3_pc8_sleep_pins_a>;
+		pinctrl-names = "default", "sleep";
+		status = "okay";
+	};
+	timer@2 {
+		status = "disabled";
+	};
+};
+
+&timers4 {
+	/delete-property/dmas;
+	/delete-property/dma-names;
+	status = "disabled";
+	counter {
+		status = "okay";
+	};
+	pwm {
+		pinctrl-0 = <&pwm4_pins_a>;
+		pinctrl-1 = <&pwm4_sleep_pins_a>;
+		pinctrl-names = "default", "sleep";
+		status = "okay";
+	};
+	timer@3 {
+		status = "okay";
+	};
+};
+
+&timers8 {
+	/delete-property/dmas;
+	/delete-property/dma-names;
+	status = "disabled";
+	counter {
+		status = "okay";
+	};
+	pwm {
+		pinctrl-0 = <&pwm8_pins_a>;
+		pinctrl-1 = <&pwm8_sleep_pins_a>;
+		pinctrl-names = "default", "sleep";
+		status = "okay";
+	};
+	timer@7 {
+		status = "okay";
+	};
+};
+
+&timers5 {
+	/delete-property/dmas;
+	/delete-property/dma-names;
+	status = "okay";
+	counter {
+		status = "disabled";
+	};
+	pwm5: pwm {
+		pinctrl-0 = <&pwm5_pa0_pins_a>;
+		pinctrl-1 = <&pwm5_pa0_sleep_pins_a>;
+		pinctrl-names = "default", "sleep";
+		status = "okay";
+	};
+	timer@4 {
+		status = "disabled";
+	};
+};
+
+&timers14 {
+	status = "disabled";
+	counter {
+		status = "disabled";
+	};
+	pwm14: pwm {
+		pinctrl-0 = <&pwm14_pins_a>;
+		pinctrl-1 = <&pwm14_sleep_pins_a>;
+		pinctrl-names = "default", "sleep";
+		status = "okay";
+	};
+	timer@13 {
+		status = "disabled";
+	};
+};
+
+&uart4 {
+	pinctrl-names = "default", "sleep", "idle";
+	pinctrl-0 = <&uart4_pins_a>;
+	pinctrl-1 = <&uart4_sleep_pins_a>;
+	pinctrl-2 = <&uart4_idle_pins_a>;
+	/delete-property/dmas;
+	/delete-property/dma-names;
+	status = "okay";
+};
+
+&uart8 {
+	pinctrl-names = "default", "sleep", "idle";
+	pinctrl-0 = <&uart8_pins_a>;
+	pinctrl-1 = <&uart8_sleep_pins_a>;
+	pinctrl-2 = <&uart8_idle_pins_a>;
+	/delete-property/dmas;
+	/delete-property/dma-names;
+	status = "disabled";
+};
+
+&usart1 {
+	pinctrl-names = "default", "sleep", "idle";
+	pinctrl-0 = <&usart1_pins_a>;
+	pinctrl-1 = <&usart1_sleep_pins_a>;
+	pinctrl-2 = <&usart1_idle_pins_a>;
+	uart-has-rtscts;
+	status = "disabled";
+};
+
+/* Bluetooth */
+&usart2 {
+	pinctrl-names = "default", "sleep", "idle";
+	pinctrl-0 = <&usart2_pins_a>;
+	pinctrl-1 = <&usart2_sleep_pins_a>;
+	pinctrl-2 = <&usart2_idle_pins_a>;
+	uart-has-rtscts;
+	status = "disabled";
+
+	bluetooth {
+		//shutdown-gpios = <&mcp23017 13 GPIO_ACTIVE_HIGH>;
+		compatible = "brcm,bcm43438-bt";
+		max-speed = <2000000>;
+		vbat-supply = <&v3v3_ao>;
+		vddio-supply = <&v3v3_ao>;
+	};
+};
+
+&usbh_ehci {
+	phys = <&usbphyc_port0>;
+	status = "okay";
+	//#address-cells = <1>;
+	//#size-cells = <0>;
+	/* onboard HUB */
+	//hub@1 {
+	//	compatible = "usb424,2514";
+	//	reg = <1>;
+	//	vdd-supply = <&scmi_v3v3_sw>;
+	//};
+};
+
+&usbotg_hs {
+	phys = <&usbphyc_port1 0>;
+	phy-names = "usb2-phy";
+	//usb-role-switch;
+	status = "okay";
+	//port {
+	//	usbotg_hs_ep: endpoint {
+	//		remote-endpoint = <&con_usb_c_g0_ep>;
+	//	};
+	//};
+};
+
+&usbphyc {
+	status = "okay";
+};
+
+&usbphyc_port0 {
+	phy-supply = <&vdd_usb>;
+	st,current-boost-microamp = <1000>;
+	st,decrease-hs-slew-rate;
+	st,tune-hs-dc-level = <2>;
+	st,enable-hs-rftime-reduction;
+	st,trim-hs-current = <11>;
+	st,trim-hs-impedance = <2>;
+	st,tune-squelch-level = <1>;
+	st,enable-hs-rx-gain-eq;
+	st,no-hs-ftime-ctrl;
+	st,no-lsfs-sc;
+};
+
+&usbphyc_port1 {
+	phy-supply = <&vdd_usb>;
+	st,current-boost-microamp = <1000>;
+	st,decrease-hs-slew-rate;
+	st,tune-hs-dc-level = <2>;
+	st,enable-hs-rftime-reduction;
+	st,trim-hs-current = <11>;
+	st,trim-hs-impedance = <2>;
+	st,tune-squelch-level = <1>;
+	st,enable-hs-rx-gain-eq;
+	st,no-hs-ftime-ctrl;
+	st,no-lsfs-sc;
+};
+
+/*
+ * V10 thermal limits: run the A7 at full speed under SDR/demo load.
+ * The stm32mp13xf default trips are 90 C passive / 100 C critical.
+ * Raised to 120 C passive / 125 C critical (MP135 max junction 125 C).
+ */
+&cpu_alert {
+	temperature = <120000>;
+	hysteresis = <10000>;
+};
+
+&cpu_crit {
+	temperature = <125000>;
+	hysteresis = <1000>;
+};
+
+/*
+ * High-rate ADC stream.
+ *
+ * OP-TEE on this board declares ADC1 as DECPROT_NS_RW and ADC2 as
+ * DECPROT_S_RW, and puts CLK_ADC2_CKPER in the secure clock list.  ADC2
+ * therefore has no Linux clock nodes at all (only adc1/adc1_k appear in
+ * clk_summary), so ADC1 is the only Linux-accessible fast peripheral.
+ *
+ * V10 analog input: PF12 = ADC1_INP6 = channel 6, brought out on the
+ * 40-pin header (CN1).  Do NOT use PC0/ADC1_INP0 here.
+ * ADC1_K = PLL4R = 75 MHz, 15 cycles -> 5.0 MS/s.
+ */
+&etzpc {
+	adc_stream1: adc-stream@48003000 {
+		compatible = "shuhe,mp135-adc-stream";
+		reg = <0x48003000 0x400>;
+		clocks = <&rcc ADC1>, <&rcc ADC1_K>;
+		clock-names = "bus", "adc";
+		resets = <&rcc ADC1_R>;
+		reset-names = "adc";
+		dmas = <&dmamux1 9 0x30400 0x80000001>;
+		dma-names = "rx";
+		access-controllers = <&etzpc 32>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&adc1_in6_pins_a>;
+		shuhe,channels = <6>;
+		shuhe,fast-clock;
+		shuhe,block-bytes = <65536>;
+		shuhe,ring-bytes = <1048576>;
+		status = "okay";
+	};
+};
+
+/*
+ * ADC2 variant: VREFINT is channel 13 on ADC2 (channel 18 is ADC1's).
+ * OP-TEE releases ADC2 in this variant (optee.dts: DECPROT_NS_RW).
+ */
+&etzpc {
+	adc_stream2: adc-stream@48004000 {
+		compatible = "shuhe,mp135-adc-stream";
+		reg = <0x48004000 0x400>;
+		clocks = <&rcc ADC2>, <&rcc ADC2_K>;
+		clock-names = "bus", "adc";
+		resets = <&rcc ADC2_R>;
+		reset-names = "adc";
+		dmas = <&dmamux1 10 0x30400 0x80000001>;
+		dma-names = "rx";
+		access-controllers = <&etzpc 33>;
+		shuhe,channels = <13>;
+		shuhe,vrefint-channel = <13>;
+		shuhe,block-bytes = <65536>;
+		shuhe,ring-bytes = <1048576>;
+		status = "okay";
+	};
+};

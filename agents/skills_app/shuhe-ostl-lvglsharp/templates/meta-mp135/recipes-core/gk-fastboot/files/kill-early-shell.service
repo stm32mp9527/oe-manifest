@@ -1,0 +1,13 @@
+[Unit]
+Description=Kill early init processes at shutdown (avoid systemd-shutdown wait)
+DefaultDependencies=no
+Before=shutdown.target
+
+[Service]
+Type=oneshot
+# Kill early tty1 agetty / its respawn loop and the early serial shell.
+# Use PID files on devtmpfs instead of pkill patterns (avoid matching self).
+ExecStart=/bin/sh -c 'for f in /dev/gk-early-agetty.pid /dev/gk-early-agetty-loop.pid /dev/gk-early-shell.pid; do if [ -s "$$f" ]; then kill -9 "$$(cat "$$f")" 2>/dev/null || true; fi; done'
+
+[Install]
+WantedBy=shutdown.target

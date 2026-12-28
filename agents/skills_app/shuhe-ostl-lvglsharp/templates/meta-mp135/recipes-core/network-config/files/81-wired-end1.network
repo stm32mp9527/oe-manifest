@@ -1,0 +1,6 @@
+[Match]
+Name=end1
+
+[Network]
+Address=10.0.1.102/24
+DHCP=no

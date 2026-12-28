@@ -1,0 +1,8 @@
+#!/bin/sh
+# GK fastboot HDMI tty1 login wrapper:
+# keep the boot Logo behind the tty1 login prompt from power-on until the
+# user submits a login name; then clear the framebuffer console so the
+# normal clean login/password/shell screen takes over (Logo is boot-only,
+# not a permanent Linux background).
+printf '\033[2J\033[H'
+exec /usr/bin/login.shadow "$@"

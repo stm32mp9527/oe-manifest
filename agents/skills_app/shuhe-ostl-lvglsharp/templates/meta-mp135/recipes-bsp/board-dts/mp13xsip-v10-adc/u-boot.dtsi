@@ -1,0 +1,123 @@
+// SPDX-License-Identifier: GPL-2.0-or-later OR BSD-3-Clause
+/*
+ * STM32MP135D-256M —— U-Boot 专用 overlay
+ *
+ * ⚠️ 本板的 stm32mp135d-256M.dts 是**从 dtb 反编译**出来的完整设备树，**没有内联标签**，
+ *    所以这里只能用**节点路径** `&{/path}` 引用节点，不能用 `&label`。
+ *    也因此不能沿用 DK 的 stm32mp135f-dk-u-boot.dtsi 与共享的 stm32mp13-u-boot.dtsi
+ *    （两者都用标签）—— 这份 overlay 是按路径重写的等价物。
+ *    路径来源：本板 DTS 的 __symbols__ 节点。
+ *
+ * 内容与 DK 的 U-Boot 标记**一一对应**（DK 的 stm32mp135f-dk.dts + stm32mp131.dtsi +
+ * stm32mp13-u-boot.dtsi 里共 26 处 bootph-all）。这些标记决定哪些设备在**重定位前**
+ * 就被绑定 —— 少一个就可能让控制台起不来：
+ *   实测踩坑：只标了 uart4 与引脚组、漏了 `soc/rcc@50000000`，结果 UART 拿不到时钟，
+ *   U-Boot 全程一个字都不打（而 OP-TEE 用自己的串口配置，输出正常），
+ *   看起来就像"U-Boot 没跑"，最后只看到 `I/TC: Forced system reset PSCI`。
+ *
+ * 两个别名很关键：
+ *   mmc0 = SDMMC1（4-bit，SD 卡座）
+ *   mmc1 = SDMMC2（8-bit，non-removable）—— **本板的启动介质 eMMC**
+ * DK 的树里 eMMC 的 vmmc 指向 PMIC，本板会 "MMC: no card present"。
+ */
+
+/ {
+	aliases {
+		mmc0 = "/soc/bus@5c007000/mmc@58005000";	/* SDMMC1 · SD 卡 */
+		mmc1 = "/soc/bus@5c007000/mmc@58007000";	/* SDMMC2 · eMMC（启动介质） */
+
+		gpio0 = "/soc/pinctrl@50002000/gpio@50002000";
+		gpio1 = "/soc/pinctrl@50002000/gpio@50003000";
+		gpio2 = "/soc/pinctrl@50002000/gpio@50004000";
+		gpio3 = "/soc/pinctrl@50002000/gpio@50005000";
+		gpio4 = "/soc/pinctrl@50002000/gpio@50006000";
+		gpio5 = "/soc/pinctrl@50002000/gpio@50007000";
+		gpio6 = "/soc/pinctrl@50002000/gpio@50008000";
+		gpio7 = "/soc/pinctrl@50002000/gpio@50009000";
+		gpio8 = "/soc/pinctrl@50002000/gpio@5000a000";
+		pinctrl0 = "/soc/pinctrl@50002000";
+	};
+};
+
+/* ---- 固件：OP-TEE 与 SCMI 都要在重定位前可用（U-Boot 靠 SCMI 拿稳压器）---- */
+&{/firmware/optee} {
+	bootph-all;
+};
+
+&{/firmware/scmi} {
+	bootph-all;
+};
+
+&{/firmware/scmi/protocol@14} {
+	bootph-all;
+};
+
+&{/firmware/scmi/protocol@16} {
+	bootph-all;
+};
+
+/* ---- SoC ---- */
+&{/soc} {
+	bootph-all;
+
+	/* U-Boot 的 MP13 DDR 驱动节点：内核 DTS 里没有，按 DK 的共享 dtsi 补上。
+	 * 它从 DDRCTRL 寄存器读实际容量，参与 gd->ram_size 的确定。
+	 */
+	ddr: ddr@5a003000 {
+		bootph-all;
+		compatible = "st,stm32mp13-ddr";
+		reg = <0x5A003000 0x550
+		       0x5A004000 0x234>;
+		status = "okay";
+	};
+};
+
+/* 时钟/复位控制器 —— 少了它控制台就没时钟 */
+&{/soc/rcc@50000000} {
+	bootph-all;
+};
+
+/* DM 串口（UART4 = serial0 = 控制台）*/
+&{/soc/serial@40010000} {
+	bootph-all;
+};
+
+/* 引脚控制器与各 GPIO bank */
+&{/soc/pinctrl@50002000} {
+	bootph-all;
+};
+
+&{/soc/pinctrl@50002000/gpio@50002000} { bootph-all; };
+&{/soc/pinctrl@50002000/gpio@50003000} { bootph-all; };
+&{/soc/pinctrl@50002000/gpio@50004000} { bootph-all; };
+&{/soc/pinctrl@50002000/gpio@50005000} { bootph-all; };
+&{/soc/pinctrl@50002000/gpio@50006000} { bootph-all; };
+&{/soc/pinctrl@50002000/gpio@50007000} { bootph-all; };
+&{/soc/pinctrl@50002000/gpio@50008000} { bootph-all; };
+&{/soc/pinctrl@50002000/gpio@50009000} { bootph-all; };
+&{/soc/pinctrl@50002000/gpio@5000a000} { bootph-all; };
+
+/* 控制台的引脚组 —— 注意 pins1/pins2 子节点也必须标，DK 的树就是这么做的 */
+&{/soc/pinctrl@50002000/uart4-0} {
+	bootph-all;
+};
+
+&{/soc/pinctrl@50002000/uart4-0/pins1} { bootph-all; };
+&{/soc/pinctrl@50002000/uart4-0/pins2} { bootph-all; };
+
+/* syscon / OTP */
+&{/soc/syscon@50020000} { bootph-all; };
+&{/soc/efuse@5c005000} { bootph-all; };
+
+/* ---- 存储：eMMC 挂在 bus@5c007000 下，总线本身也要提前绑定 ---- */
+&{/soc/bus@5c007000} {
+	bootph-all;
+};
+
+&{/soc/bus@5c007000/mmc@58005000} { bootph-all; };	/* SDMMC1 · SD 卡 */
+&{/soc/bus@5c007000/mmc@58007000} { bootph-all; };	/* SDMMC2 · eMMC */
+
+&{/soc/pinctrl@50002000/sdmmc1-b4-0} { bootph-all; };
+&{/soc/pinctrl@50002000/sdmmc1-clk-0} { bootph-all; };
+&{/soc/pinctrl@50002000/sdmmc2-b4-b7-0} { bootph-all; };
+&{/soc/pinctrl@50002000/sdmmc2-clk-0} { bootph-all; };

@@ -1,0 +1,17 @@
+[Unit]
+Description=MP13 deconstructivist dashboard
+DefaultDependencies=no
+Before=getty@tty1.service
+Conflicts=getty@tty1.service
+
+[Service]
+Type=simple
+EnvironmentFile=-/etc/v10-panel-flip
+ExecStart=/usr/bin/mp13-dashboard
+Restart=always
+RestartSec=2
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=basic.target

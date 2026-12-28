@@ -15,6 +15,25 @@ STM32MP13（OpenSTLinux scarthgap）添加 **.NET 10 + LVGLSharp 图形程序 + 
   - `subset-font.sh` 从 `fonts-src/NotoSansSC-Regular.otf` 按源码字符生成 46KB 子集字体
   - `run-all.sh` bootstrap → install → build → deploy → verify --reboot
 
+从 git clone 复现（干净工作区）：
+```bash
+repo init -u https://github.com/stm32mp9527/oe-manifest.git -b shuhe-dev -m default.xml
+repo sync -j8
+sh .repo/manifests/agents/setup.sh
+cd .repo/manifests/agents/skills_app/shuhe-ostl-lvglsharp/templates/scripts
+# 可选复用 lab 缓存：export YOCTO_DL_DIR=... YOCTO_SSTATE_DIR=...
+./install-layer.sh   # 自动复制 templates/meta-mp135 和 meta-lvglsharp，创建/补齐 build-container
+./build.sh           # bitbake lvglsharp-demo（V10: MACHINE=mp13xsip-v10-adc）
+# 在能 ssh 板子的机器上（本 lab 是本地 PC，容器/远端不能直连 10.10.2.230）：
+./deploy.sh          # 把 build-container 的 deb 传到 board 并 enable/restart
+./verify.sh --reboot
+./capture.sh /tmp/fb.png
+```
+说明：干净 `oe-manifest` clone 默认只有 5 个标准 ST machine（`stm32mp13-disco-dk` / `stm32mp13-disco-test` /
+`stm32mp13-disco` / `stm32mp1` / `stm32mp1-efi`），都不对应我们的 V10/GK；本 skill 的
+`templates/meta-mp135/` 随仓库分发自建层快照，`install-layer.sh` 会把它装回 `layers/meta-mp135`，
+之后才能选 `mp13xsip-v10-adc`（V10）或 `gk-mp135-v01-opteemin`（GK）。
+
 板卡/构建目录映射（当前工作区实测整理）：
 - **MP13xSIP V10**（本 skill 唯一上板实测的板）：`MACHINE=mp13xsip-v10-adc`，
   构建目录 `build-container`；`BOARD_KIND=mp13xsip-v10`，默认 `BOARD_HOST=root@10.10.2.230`。

@@ -1,0 +1,53 @@
+diff --git a/arch/arm/dts/stm32mp13-pinctrl.dtsi b/arch/arm/dts/stm32mp13-pinctrl.dtsi
+index a19fa5d7af9..b3fa48196c6 100644
+--- a/arch/arm/dts/stm32mp13-pinctrl.dtsi
++++ b/arch/arm/dts/stm32mp13-pinctrl.dtsi
+@@ -526,7 +526,7 @@
+ 		};
+ 		pins2 {
+ 			pinmux = <STM32_PINMUX('D', 8, AF8)>; /* UART4_RX */
+-			bias-disable;
++			bias-pull-up;
+ 		};
+ 	};
+ 
+@@ -536,7 +536,7 @@
+ 		};
+ 		pins2 {
+ 			pinmux = <STM32_PINMUX('D', 8, AF8)>; /* UART4_RX */
+-			bias-disable;
++			bias-pull-up;
+ 		};
+ 	};
+ 
+diff --git a/common/autoboot.c b/common/autoboot.c
+index c5250020ece..1d6c486189d 100644
+--- a/common/autoboot.c
++++ b/common/autoboot.c
+@@ -373,6 +373,14 @@ static int abortboot_single_key(int bootdelay)
+ 	int abort = 0;
+ 	unsigned long ts;
+ 
++	/*
++	 * V10: bootdelay=0 is a non-interactive direct boot. Do not sample
++	 * the console here; a floating/noisy UART4_RX can set RXNE and abort
++	 * autoboot even when no serial cable is attached.
++	 */
++	if (bootdelay <= 0)
++		return 0;
++
+ 	printf("!!!!!shuhe Hit any key to stop autoboot shuhe!!!!: %2d ", bootdelay);
+ 
+ 	/*
+@@ -502,8 +510,9 @@ void autoboot_command(const char *s)
+ 		bool lock;
+ 		int prev;
+ 
+-		lock = autoboot_keyed() &&
+-			!IS_ENABLED(CONFIG_AUTOBOOT_KEYED_CTRLC);
++		lock = (autoboot_keyed() &&
++			!IS_ENABLED(CONFIG_AUTOBOOT_KEYED_CTRLC)) ||
++		       stored_bootdelay <= 0;
+ 		if (lock)
+ 			prev = disable_ctrlc(1); /* disable Ctrl-C checking */
+ 

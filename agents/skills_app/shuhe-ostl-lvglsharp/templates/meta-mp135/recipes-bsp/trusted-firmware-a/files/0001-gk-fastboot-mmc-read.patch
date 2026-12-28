@@ -1,0 +1,170 @@
+diff --git a/drivers/mmc/mmc.c b/drivers/mmc/mmc.c
+index 947a5144c..a40f9e333 100644
+--- a/drivers/mmc/mmc.c
++++ b/drivers/mmc/mmc.c
+@@ -19,6 +19,11 @@
+ #include <lib/utils.h>
+ #include <plat/common/common_def.h>
+ 
++#define MMC_READ_CACHE_BLOCKS 8U
++static uint8_t mmc_read_cache[MMC_READ_CACHE_BLOCKS * 512U] __aligned(4);
++static int mmc_read_cache_start = -1;
++static int mmc_read_cache_count;
++
+ #define MMC_DEFAULT_MAX_RETRIES		5
+ #define SEND_OP_COND_MAX_RETRIES	100
+ 
+@@ -83,18 +88,26 @@ static int mmc_send_cmd(unsigned int idx, unsigned int arg,
+ 
+ static int mmc_device_state(void)
+ {
+-	int retries = MMC_DEFAULT_MAX_RETRIES;
++	int retries = 100;
+ 	unsigned int resp_data[4] = {0};
+ 
+ 	do {
+ 		int ret;
+ 
+ 		if (retries == 0) {
+-			ERROR("CMD13 failed after %d retries.\n",
+-			      MMC_DEFAULT_MAX_RETRIES);
++			ERROR("CMD13 failed after 100 retries.\n");
+ 			return -EIO;
+-		}		
+-		mdelay(200);
++		}
++		/*
++		 * GK fast boot: keep a SHORT 100us delay before CMD13.
++		 * The previous custom patch used mdelay(500)/mdelay(200)
++		 * (way too long); the ST original no-delay version was
++		 * tested on this GK eMMC and fails with
++		 * "CMD13 failed after 5 retries / SDMMC2 init failed".
++		 * 100us x 100 retries (10ms worst case) is the minimum
++		 * that reliably covers the eMMC busy state.
++		 */
++		udelay(100);
+ 		ret = mmc_send_cmd(MMC_CMD(13), rca << RCA_SHIFT_OFFSET,
+ 				   MMC_RESPONSE_R1, &resp_data[0]);
+ 		if (ret != 0) {
+@@ -443,7 +456,7 @@ static int mmc_reset_to_idle(void)
+ 		return ret;
+ 	}
+ 
+-	mdelay(2);
++	mdelay(1);
+ 
+ 	return 0;
+ }
+@@ -466,7 +479,7 @@ static int mmc_send_op_cond(void)
+ 			return 0;
+ 		}
+ 
+-		mdelay(10);
++		mdelay(1);
+ 	}
+ 
+ 	ERROR("CMD1 failed after %d retries\n", SEND_OP_COND_MAX_RETRIES);
+@@ -554,6 +567,17 @@ static int mmc_enumerate(unsigned int clk, unsigned int bus_width)
+ 	}
+ 
+ 	ret = mmc_fill_device_info();
++
++	if ((mmc_dev_info->mmc_dev_type == MMC_IS_EMMC) &&
++	    (mmc_csd.spec_vers == 4U)) {
++		ret = mmc_set_ext_csd(CMD_EXTCSD_HS_TIMING, 1U);
++		if (ret == 0) {
++			mmc_dev_info->max_bus_freq = 52000000U;
++			ret = ops->set_ios(clk, bus_width);
++			if (ret != 0)
++				return ret;
++		}
++	}
+ 	if (ret != 0) {
+ 		return ret;
+ 	}
+@@ -588,7 +612,7 @@ static int mmc_enumerate(unsigned int clk, unsigned int bus_width)
+ 	return ret;
+ }
+ 
+-size_t mmc_read_blocks(int lba, uintptr_t buf, size_t size)
++static size_t mmc_read_blocks_raw(int lba, uintptr_t buf, size_t size)
+ {
+ 	int ret;
+ 	unsigned int cmd_idx, cmd_arg;
+@@ -655,6 +679,35 @@ size_t mmc_read_blocks(int lba, uintptr_t buf, size_t size)
+ 	return size;
+ }
+ 
++size_t mmc_read_blocks(int lba, uintptr_t buf, size_t size)
++{
++	if (size == 512U) {
++		unsigned int start;
++
++		if ((mmc_read_cache_start >= 0) &&
++		    (lba >= mmc_read_cache_start) &&
++		    (lba < (mmc_read_cache_start + mmc_read_cache_count))) {
++			memcpy((void *)buf,
++			       &mmc_read_cache[(lba - mmc_read_cache_start) * 512],
++			       512U);
++			return 512U;
++		}
++
++		start = (unsigned int)lba & ~(MMC_READ_CACHE_BLOCKS - 1U);
++		if (mmc_read_blocks_raw((int)start, (uintptr_t)mmc_read_cache,
++					MMC_READ_CACHE_BLOCKS * 512U) ==
++		    (MMC_READ_CACHE_BLOCKS * 512U)) {
++			mmc_read_cache_start = (int)start;
++			mmc_read_cache_count = MMC_READ_CACHE_BLOCKS;
++			memcpy((void *)buf,
++			       &mmc_read_cache[(lba - (int)start) * 512], 512U);
++			return 512U;
++		}
++	}
++
++	return mmc_read_blocks_raw(lba, buf, size);
++}
++
+ size_t mmc_write_blocks(int lba, const uintptr_t buf, size_t size)
+ {
+ 	int ret;
+diff --git a/drivers/st/mmc/stm32_sdmmc2.c b/drivers/st/mmc/stm32_sdmmc2.c
+index 33e107938..a4a4df08a 100644
+--- a/drivers/st/mmc/stm32_sdmmc2.c
++++ b/drivers/st/mmc/stm32_sdmmc2.c
+@@ -119,10 +119,10 @@
+ #define TIMEOUT_10_MS			10U
+ 
+ /* Power cycle delays in ms */
+-#define VCC_POWER_OFF_DELAY		2
+-#define VCC_POWER_ON_DELAY		2
+-#define POWER_CYCLE_DELAY		2
+-#define POWER_OFF_DELAY			2
++#define VCC_POWER_OFF_DELAY		1
++#define VCC_POWER_ON_DELAY		1
++#define POWER_CYCLE_DELAY		1
++#define POWER_OFF_DELAY			1
+ #define POWER_ON_DELAY			1
+ 
+ #ifndef DT_SDMMC2_COMPAT
+@@ -814,7 +814,7 @@ int stm32_sdmmc2_mmc_init(struct stm32_sdmmc2_params *params)
+ 		if (rc != 0) {
+ 			panic();
+ 		}
+-		mdelay(1);
++		udelay(100);
+ 	}
+ 
+ 	sdmmc2_params.clk_rate = clk_get_rate(sdmmc2_params.clock_id);
+diff --git a/plat/st/common/stm32mp_common.c b/plat/st/common/stm32mp_common.c
+index 8516df6ef..c34ca5c20 100644
+--- a/plat/st/common/stm32mp_common.c
++++ b/plat/st/common/stm32mp_common.c
+@@ -314,7 +314,7 @@ static void reset_uart(uint32_t reset)
+ 		panic();
+ 	}
+ 
+-	mdelay(1);
++	udelay(100);
+ }
+ #endif
+ 

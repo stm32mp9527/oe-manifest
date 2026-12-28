@@ -1,0 +1,149 @@
+--- a/bl2/bl2_main.c	2026-12-19 10:09:18.438710405 +0800
++++ b/bl2/bl2_main.c	2026-12-19 10:09:18.444710526 +0800
+@@ -118,6 +118,14 @@
+ 	/* Load the subsequent bootloader images. */
+ 	next_bl_ep_info = bl2_load_images();
+ 
++#if STM32MP_EMMC
++	{ /* V10 fast boot: TFA->U-Boot 600ms budget marker (CNTPCT from reset) */
++		uint64_t cnt = read_cntpct_el0();
++		uint64_t freq = read_cntfrq_el0();
++		NOTICE("BL2: load_images done at %llu ms\n", cnt / (freq / 1000ULL));
++	}
++#endif
++
+ 	/* Teardown the Measured Boot backend */
+ 	bl2_plat_mboot_finish();
+ 
+--- a/drivers/mmc/mmc.c	2026-12-19 10:09:18.439710425 +0800
++++ b/drivers/mmc/mmc.c	2026-12-19 10:09:18.445710546 +0800
+@@ -18,6 +18,11 @@
+ #include <lib/utils.h>
+ #include <plat/common/common_def.h>
+ 
++#define MMC_READ_CACHE_BLOCKS 8U
++static uint8_t mmc_read_cache[MMC_READ_CACHE_BLOCKS * 512U] __aligned(4);
++static int mmc_read_cache_start = -1;
++static int mmc_read_cache_count;
++
+ #define MMC_DEFAULT_MAX_RETRIES		5
+ #define SEND_OP_COND_MAX_RETRIES	100
+ 
+@@ -442,7 +447,7 @@
+ 		return ret;
+ 	}
+ 
+-	mdelay(2);
++	mdelay(1);
+ 
+ 	return 0;
+ }
+@@ -465,7 +470,7 @@
+ 			return 0;
+ 		}
+ 
+-		mdelay(10);
++		mdelay(1);
+ 	}
+ 
+ 	ERROR("CMD1 failed after %d retries\n", SEND_OP_COND_MAX_RETRIES);
+@@ -553,6 +558,17 @@
+ 	}
+ 
+ 	ret = mmc_fill_device_info();
++
++	if ((mmc_dev_info->mmc_dev_type == MMC_IS_EMMC) &&
++	    (mmc_csd.spec_vers == 4U)) {
++		ret = mmc_set_ext_csd(CMD_EXTCSD_HS_TIMING, 1U);
++		if (ret == 0) {
++			mmc_dev_info->max_bus_freq = 52000000U;
++			ret = ops->set_ios(clk, bus_width);
++			if (ret != 0)
++				return ret;
++		}
++	}
+ 	if (ret != 0) {
+ 		return ret;
+ 	}
+@@ -587,7 +603,7 @@
+ 	return ret;
+ }
+ 
+-size_t mmc_read_blocks(int lba, uintptr_t buf, size_t size)
++static size_t mmc_read_blocks_raw(int lba, uintptr_t buf, size_t size)
+ {
+ 	int ret;
+ 	unsigned int cmd_idx, cmd_arg;
+@@ -654,6 +670,35 @@
+ 	return size;
+ }
+ 
++size_t mmc_read_blocks(int lba, uintptr_t buf, size_t size)
++{
++	if (size == 512U) {
++		unsigned int start;
++
++		if ((mmc_read_cache_start >= 0) &&
++		    (lba >= mmc_read_cache_start) &&
++		    (lba < (mmc_read_cache_start + mmc_read_cache_count))) {
++			memcpy((void *)buf,
++			       &mmc_read_cache[(lba - mmc_read_cache_start) * 512],
++			       512U);
++			return 512U;
++		}
++
++		start = (unsigned int)lba & ~(MMC_READ_CACHE_BLOCKS - 1U);
++		if (mmc_read_blocks_raw((int)start, (uintptr_t)mmc_read_cache,
++					MMC_READ_CACHE_BLOCKS * 512U) ==
++		    (MMC_READ_CACHE_BLOCKS * 512U)) {
++			mmc_read_cache_start = (int)start;
++			mmc_read_cache_count = MMC_READ_CACHE_BLOCKS;
++			memcpy((void *)buf,
++			       &mmc_read_cache[(lba - (int)start) * 512], 512U);
++			return 512U;
++		}
++	}
++
++	return mmc_read_blocks_raw(lba, buf, size);
++}
++
+ size_t mmc_write_blocks(int lba, const uintptr_t buf, size_t size)
+ {
+ 	int ret;
+--- a/drivers/st/mmc/stm32_sdmmc2.c	2026-12-19 10:09:18.441710465 +0800
++++ b/drivers/st/mmc/stm32_sdmmc2.c	2026-12-19 10:09:18.446710566 +0800
+@@ -119,10 +119,10 @@
+ #define TIMEOUT_10_MS			10U
+ 
+ /* Power cycle delays in ms */
+-#define VCC_POWER_OFF_DELAY		2
+-#define VCC_POWER_ON_DELAY		2
+-#define POWER_CYCLE_DELAY		2
+-#define POWER_OFF_DELAY			2
++#define VCC_POWER_OFF_DELAY		1
++#define VCC_POWER_ON_DELAY		1
++#define POWER_CYCLE_DELAY		1
++#define POWER_OFF_DELAY			1
+ #define POWER_ON_DELAY			1
+ 
+ #ifndef DT_SDMMC2_COMPAT
+@@ -814,7 +814,7 @@
+ 		if (rc != 0) {
+ 			panic();
+ 		}
+-		mdelay(1);
++		udelay(100);
+ 	}
+ 
+ 	sdmmc2_params.clk_rate = clk_get_rate(sdmmc2_params.clock_id);
+--- a/plat/st/common/stm32mp_common.c	2026-12-19 10:09:18.442710485 +0800
++++ b/plat/st/common/stm32mp_common.c	2026-12-19 10:09:18.446710566 +0800
+@@ -314,7 +314,7 @@
+ 		panic();
+ 	}
+ 
+-	mdelay(1);
++	udelay(100);
+ }
+ #endif
+ 

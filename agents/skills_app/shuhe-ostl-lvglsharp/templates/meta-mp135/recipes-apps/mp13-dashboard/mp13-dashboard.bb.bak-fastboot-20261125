@@ -1,0 +1,44 @@
+SUMMARY = "MP13 deconstructivist framebuffer dashboard"
+DESCRIPTION = "Direct 800x480 framebuffer dashboard with boot-time clock sync. \
+Replaces the tty1 login prompt on the LCD; the serial console is unchanged."
+LICENSE = "CLOSED"
+COMPATIBLE_MACHINE = "mp13xsip-v10"
+
+SRC_URI = "file://dashboard.c \
+           file://font8x8_basic.h \
+           file://mp13-dashboard.service \
+           file://time-sync.sh \
+           file://time-sync.service"
+
+S = "${WORKDIR}"
+
+inherit systemd
+
+SYSTEMD_SERVICE:${PN} = "mp13-dashboard.service time-sync.service"
+SYSTEMD_AUTO_ENABLE:${PN} = "enable"
+
+do_compile() {
+    ${CC} ${CFLAGS} ${LDFLAGS} -O2 -o mp13-dashboard \
+        ${WORKDIR}/dashboard.c -I${WORKDIR} -lm
+}
+
+do_install() {
+    install -d ${D}${bindir}
+    install -m 0755 ${B}/mp13-dashboard ${D}${bindir}/mp13-dashboard
+    install -m 0755 ${WORKDIR}/time-sync.sh ${D}${bindir}/time-sync.sh
+
+    install -d ${D}${systemd_system_unitdir}
+    install -m 0644 ${WORKDIR}/mp13-dashboard.service \
+        ${D}${systemd_system_unitdir}/mp13-dashboard.service
+    install -m 0644 ${WORKDIR}/time-sync.service \
+        ${D}${systemd_system_unitdir}/time-sync.service
+
+    # The LCD belongs to the dashboard; no framebuffer login prompt.
+    install -d ${D}${sysconfdir}/systemd/system
+    ln -sf /dev/null ${D}${sysconfdir}/systemd/system/getty@tty1.service
+}
+
+FILES:${PN} += "${bindir}/mp13-dashboard ${bindir}/time-sync.sh \
+                ${systemd_system_unitdir}/mp13-dashboard.service \
+                ${systemd_system_unitdir}/time-sync.service \
+                ${sysconfdir}/systemd/system/getty@tty1.service"

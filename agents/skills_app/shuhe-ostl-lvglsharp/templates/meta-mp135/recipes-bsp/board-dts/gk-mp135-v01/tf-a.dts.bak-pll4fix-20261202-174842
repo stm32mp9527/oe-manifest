@@ -1,0 +1,280 @@
+// SPDX-License-Identifier: (GPL-2.0+ OR BSD-3-Clause)
+/*
+ * Copyright (C) STMicroelectronics 2022 - All Rights Reserved
+ * Author: Alexandre Torgue <alexandre.torgue@foss.st.com> for STMicroelectronics.
+ */
+
+/dts-v1/;
+
+#include <dt-bindings/clock/stm32mp13-clksrc.h>
+#include "stm32mp135.dtsi"
+#include "stm32mp13xf.dtsi"
+#include "stm32mp135f-gk-mp135-v01-ddr.dtsi"
+#include "stm32mp13-pinctrl.dtsi"
+
+/ {
+	model = "GK_MP135 V01 (STM32MP135F, 256MB eMMC, dual YT8531C)";
+	compatible = "shuhe,gk-mp135-v01", "st,stm32mp135";
+
+	aliases {
+		serial0 = &uart4;
+		serial1 = &usart1;
+		serial2 = &uart8;
+		serial3 = &usart2;
+	};
+
+	chosen {
+		stdout-path = "serial0:115200n8";
+	};
+
+	memory@c0000000 {
+		device_type = "memory";
+		reg = <0xc0000000 0x10000000>;
+	};
+
+
+
+	/* ---- 本板无 PMIC：以下 fixed regulator 取代 DK 的 STPMIC1 输出 ----
+	 * 与内核 DTS 的建模一致：always-on、无 GPIO 使能（电源轨硬连线）。
+	 * 电压：能与内核 DTS 对上的用本板实际值，其余沿用 DK PMIC 的设定。
+	 */
+	vdd_ddr: vdd_ddr {
+		compatible = "regulator-fixed";
+		regulator-name = "vdd_ddr";
+		regulator-min-microvolt = <1350000>;
+		regulator-max-microvolt = <1350000>;
+		regulator-always-on;
+	};	/* DDR3L 1.35V */
+	vref_ddr: vref_ddr {
+		compatible = "regulator-fixed";
+		regulator-name = "vref_ddr";
+		regulator-min-microvolt = <675000>;
+		regulator-max-microvolt = <675000>;
+		regulator-always-on;
+	};	/* VDD/2 */
+};
+
+&bsec {
+	board_id: board_id@f0 {
+		reg = <0xf0 0x4>;
+		st,non-secure-otp;
+	};
+};
+
+&cpu0 {
+};
+
+&ddr {
+	vdd-supply = <&vdd_ddr>;
+	vref-supply = <&vref_ddr>;
+};
+
+&hash {
+	status = "okay";
+};
+
+/*
+ * IWDG1（安全侧看门狗）：**本板暂时关闭**。
+ *
+ * 这条链本来是这样：TF-A 启动 IWDG1（32 秒）当引导期的保险 →
+ * OP-TEE 用它的早期唤醒中断（EWI，超时前 5 秒）喂狗，并用一个"允许的早期中断次数"
+ * 计数（nb_int）实现比硬件上限更长的超时；次数用完就 **主动 panic("Watchdog")**
+ * —— 先把日志打出来再让狗咬，而不是静默复位。
+ *
+ * 实测（OP-TEE 4.0.0-stm32mp-r3，core/drivers/stm32_iwdg.c:218）：
+ *     E/TC:0   Panic 'Watchdog' at core/drivers/stm32_iwdg.c:218 <stm32_iwdg_it_handler>
+ * 我们的 OP-TEE DT 里 &iwdg1 是 timeout-sec = <32>、status = "okay"，
+ * 按 IWDG_ETIMEOUT_SEC = 5 算，间隔 = 硬件上限 - 5 ≈ 27 秒、次数 n = 1，
+ * 于是**第一次 EWI（约 27 秒）就 panic**。
+ *
+ * 注：IWDG2（非安全侧）现在由 Linux 接管 —— 内核已开 CONFIG_STM32_WATCHDOG=y，
+ * 配合 WATCHDOG_HANDLE_BOOT_ENABLED=y 会自动喂它。所以关掉 IWDG1 之后，
+ * 系统并非"完全没有看门狗"。
+ *
+ * ⚠️ 这是 bring-up 阶段的取舍：要恢复安全侧看门狗，需要先查清 ST 的设计里
+ * 到底由谁在正常世界侧持续喂/接管它（U-Boot 的 CONFIG_WDT_ARM_SMC 是走 SMC 的
+ * 路径，交接与喂狗方的对应关系待确认），不能只是把 status 改回 okay。
+ */
+&iwdg1 {
+	status = "disabled";
+};
+
+&pka {
+	status = "okay";
+};
+
+&pwr_regulators {
+};
+
+&rcc {
+	st,clksrc = <
+		CLK_MPU_PLL1P
+		CLK_AXI_PLL2P
+		CLK_MLAHBS_PLL3
+		CLK_CKPER_HSE
+		CLK_SDMMC1_PLL4P
+		CLK_SDMMC2_PLL4P
+		CLK_ETH1_PLL4P
+		CLK_ETH2_PLL4P
+		CLK_STGEN_HSE
+		CLK_USBPHY_HSE
+		CLK_I2C4_HSI
+		CLK_USBO_USBPHY
+		CLK_I2C12_HSI
+		CLK_UART2_HSI
+		CLK_UART4_HSI
+		CLK_SAES_AXI
+	>;
+
+	st,clkdiv = <
+		DIV(DIV_AXI, 0)
+		DIV(DIV_MLAHB, 0)
+		DIV(DIV_APB1, 1)
+		DIV(DIV_APB2, 1)
+		DIV(DIV_APB3, 1)
+		DIV(DIV_APB4, 1)
+		DIV(DIV_APB5, 2)
+		DIV(DIV_APB6, 1)
+	>;
+
+	st,pll_vco {
+		pll2_vco_1066Mhz: pll2-vco-1066Mhz {
+			src = <CLK_PLL12_HSE>;
+			divmn = <2 65>;
+			frac = <0x1400>;
+		};
+
+		pll3_vco_417Mhz: pll3-vco-417Mhz {
+			src = <CLK_PLL3_HSE>;
+			divmn = <1 33>;
+			frac = <0x1a04>;
+		};
+
+		pll4_vco_1000Mhz: pll4-vco-1000Mhz {
+			src = <CLK_PLL4_HSE>;
+			divmn = <2 124>;
+		};
+	};
+
+	/* VCO = 1066.0 MHz => P = 266 (AXI), Q = 266, R = 533 (DDR) */
+	pll2:st,pll@1 {
+		compatible = "st,stm32mp1-pll";
+		reg = <1>;
+
+		st,pll = <&pll2_cfg1>;
+
+		pll2_cfg1: pll2_cfg1 {
+			st,pll_vco = <&pll2_vco_1066Mhz>;
+			st,pll_div_pqr = <1 1 0>;
+		};
+	};
+
+	/* VCO = 417.8 MHz => P = 209, Q = 24, R = 209 */
+	pll3:st,pll@2 {
+		compatible = "st,stm32mp1-pll";
+		reg = <2>;
+
+		st,pll = <&pll3_cfg1>;
+
+		pll3_cfg1: pll3_cfg1 {
+			st,pll_vco = <&pll3_vco_417Mhz>;
+			st,pll_div_pqr = <1 16 1>;
+		};
+	};
+
+	/* VCO = 1000.0 MHz => P = 125 (ETH1CK/ETH2CK，RGMII 必需；RMII 的 50 不行 ——
+	 * 内核 dwmac-stm32.c 只在 eth-ck 等于接口要求频率时才置 enable_eth_ck，
+	 * 50MHz 会让时钟永不使能，表现为 'Failed to reset the dma')、Q = 16.7、R = 166.7 */
+	pll4:st,pll@3 {
+		compatible = "st,stm32mp1-pll";
+		reg = <3>;
+
+		st,pll = <&pll4_cfg1>;
+
+		pll4_cfg1: pll4_cfg1 {
+			st,pll_vco = <&pll4_vco_1000Mhz>;
+			st,pll_div_pqr = <7 59 5>;
+		};
+	};
+};
+
+&rng {
+	status = "okay";
+};
+
+&saes {
+	status = "okay";
+};
+
+&sdmmc1 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&sdmmc1_b4_pins_a &sdmmc1_clk_pins_a>;
+	disable-wp;
+	st,neg-edge;
+	bus-width = <4>;
+	status = "okay";
+};
+
+/*
+ * 本板 eMMC 挂在 SDMMC2 上 —— 官方 DK 那块板没有 eMMC，所以 TF-A 的官方 DTS 里
+ * 只有 sdmmc1，本节点必须自己补。
+ *
+ * 少了它会怎样（实测）：从 eMMC 引导时 BL2 要初始化 SDMMC2 去读 FIP，
+ *     INFO:    Using EMMC / Instance 2 / Boot used partition fsbl1
+ *     ERROR:   stm32_sdmmc2_mmc_init: DT error
+ *     ERROR:   SDMMC2 init failed
+ *     PANIC at PC : 0x2ffecf9f
+ * 因为 stm32_sdmmc2_dt_get_config() 要求该节点**存在、enabled、且
+ * dt_set_pinctrl_config() 成功**（即必须有 pinctrl-0），否则整个 init 直接失败。
+ *
+ * 引脚用 SoC 默认的 sdmmc2_b4_pins_a + sdmmc2_clk_pins_a（4-bit）：已逐条核对
+ * 与本板内核 DTS 的 pinmux 完全一致
+ *   PB14/PB15/PB3/PB4 = SDMMC2_D0..D3、PG6 = SDMMC2_CMD、PE3 = SDMMC2_CK
+ * TF-A 的 pinctrl dtsi 里没有 8-bit 组，引导阶段用 4-bit 足够（eMMC 上电本来就是 1-bit）。
+ *
+ * 本板 eMMC 是焊死的 → non-removable（无卡检测）；电源轨硬连线、无切换稳压器，
+ * 故不声明 vmmc-supply（TF-A 对缺失的 supply 是容忍的，regulator_get_by_supply_name 返回 NULL）。
+ */
+&sdmmc2 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&sdmmc2_b4_pins_a &sdmmc2_clk_pins_a>;
+	non-removable;
+	st,neg-edge;
+	bus-width = <4>;
+	status = "okay";
+};
+
+&uart4 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&uart4_pins_a>;
+	status = "okay";
+};
+
+&uart8 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&uart8_pins_a>;
+	status = "disabled";
+};
+
+&usart1 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&usart1_pins_a>;
+	uart-has-rtscts;
+	status = "disabled";
+};
+
+/*
+ * HSE 旁路声明 —— 必须与寄存器实际读数一致，否则 programmer 变体的
+ * clk_oscillator_check_bypass() 会 panic（实测 RCC_OCENSETR=0x000005B1，
+ * 其中 DIGBYP=BIT(7) 与 HSEBYP=BIT(10) 均为 1）。
+ *
+ * 说明：本板 HSE 实际接的是无源晶体（原理图 24MHz + 负载电容），
+ * ST 官方 DDR 工具在本板跑通时用的也是 RCC_HSE_ON（晶体模式）。
+ * 但 ROM 代码在 HSE 运行期间写了旁路位，硬件忽略该写入、寄存器却读回 1；
+ * 在 HSE 运行中无法清除（关 HSE 会立即切断 CPU 时钟，已实测死机）。
+ * 故按寄存器的实际读数声明 digbypass，使软件描述与硬件状态一致 ——
+ * 这不改变 HSE 的实际工作方式，晶体照常起振。
+ */
+&clk_hse {
+	st,digbypass;
+};

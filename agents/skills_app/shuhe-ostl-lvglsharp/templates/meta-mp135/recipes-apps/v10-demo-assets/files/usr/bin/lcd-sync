@@ -1,0 +1,71 @@
+#!/bin/sh
+# Stage the V10 kernel DTB for the next boot (5in / 7in).
+# Both DTBs share the 5in timing and differ only in /chosen panel profile
+# (v10,ltdc-rotation 0x01/0x21 and touch INVERT_Y 0/1).
+set -eu
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+exec 9>/run/lcd-sync.lock
+flock 9
+
+conf=/etc/lcd.conf
+if [ "$#" -gt 0 ]; then
+    case "$1" in
+        5|7|auto)
+            printf '# Desired V10 panel for next boot: 5, 7, or auto (keep current bootfs DTB).\nLCD_SIZE=%s\n' "$1" > "$conf"
+            ;;
+        *)
+            echo "Usage: lcd-sync [5|7|auto]" >&2
+            exit 2
+            ;;
+    esac
+fi
+
+size=$(sed -n 's/^[[:space:]]*LCD_SIZE=//p' "$conf" 2>/dev/null | tail -n 1 | tr -d ' \r\t')
+case "$size" in
+    auto|"")
+        echo "LCD_SIZE=auto: keeping current bootfs DTB"
+        exit 0
+        ;;
+    5|7)
+        ;;
+    *)
+        echo "Use LCD_SIZE=5 or LCD_SIZE=7 (or auto)" >&2
+        exit 2
+        ;;
+esac
+
+cd /usr/share/v10-panel
+sha256sum -c SHA256SUMS >/dev/null
+src=panel-$size.dtb
+
+if [ -b /dev/disk/by-partlabel/bootfs ]; then
+    dev=/dev/disk/by-partlabel/bootfs
+elif [ -b /dev/mmcblk0p6 ]; then
+    dev=/dev/mmcblk0p6
+else
+    echo "bootfs partition not found" >&2
+    exit 3
+fi
+
+dir=$(mktemp -d /run/lcd-switch.XXXXXX)
+mount -t ext4 -o nodev,nosuid,noexec "$dev" "$dir" || { rmdir "$dir"; exit 4; }
+trap 'umount "$dir" >/dev/null 2>&1 || true; rmdir "$dir" >/dev/null 2>&1 || true' EXIT
+
+dst=$dir/stm32mp135f-mp13xsip-v10-dmaprio.dtb
+test -f "$dst" && test ! -L "$dst" || { echo "bootfs DTB missing or symlink" >&2; exit 5; }
+
+if ! cmp -s "$src" "$dst"; then
+    if ! cmp -s panel-5.dtb "$dst" && ! cmp -s panel-7.dtb "$dst"; then
+        echo "Unexpected boot DTB; refusing overwrite" >&2
+        exit 6
+    fi
+    tmp=$(mktemp "$dir/lcd.XXXXXX")
+    cp "$src" "$tmp"
+    chmod 644 "$tmp"
+    cmp "$src" "$tmp"
+    sync
+    mv -f "$tmp" "$dst"
+    sync
+    cmp "$src" "$dst"
+fi
+echo "LCD_SIZE=$size ready for next boot"

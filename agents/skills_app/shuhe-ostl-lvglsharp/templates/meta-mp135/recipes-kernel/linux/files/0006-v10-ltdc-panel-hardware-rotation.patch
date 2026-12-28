@@ -1,0 +1,51 @@
+diff --git a/drivers/gpu/drm/stm/ltdc.c b/drivers/gpu/drm/stm/ltdc.c
+--- a/drivers/gpu/drm/stm/ltdc.c
++++ b/drivers/gpu/drm/stm/ltdc.c
+@@ -1715,6 +1715,10 @@
+ 		else
+ 			plane_rotation += DRM_MODE_REFLECT_Y;
+ 	}
++
++	/* V10: default panel orientation from /chosen (XOR with user request) */
++	plane_rotation ^= ldev->panel_rotation &
++			  (DRM_MODE_REFLECT_X | DRM_MODE_REFLECT_Y);
+ 
+ 	/* convert src_ from 16:16 format */
+ 	drm_rect_init(&src, newstate->src_x >> 16, newstate->src_y >> 16,
+@@ -2635,6 +2639,7 @@
+ 	struct ltdc_device *ldev = ddev->dev_private;
+ 	struct device *dev = ddev->dev;
+ 	struct device_node *np = dev->of_node;
++	struct device_node *chosen;
+ 	struct drm_bridge *bridge;
+ 	struct drm_panel *panel;
+ 	struct drm_crtc *crtc;
+@@ -2644,6 +2649,17 @@
+ 	u32 mbl, gcr;
+ 
+ 	DRM_DEBUG_DRIVER("\n");
++
++	/* V10: panel default hardware orientation from /chosen */
++	ldev->panel_rotation = 0;
++	chosen = of_find_node_by_path("/chosen");
++	if (chosen) {
++		if (!of_property_read_u32(chosen, "v10,ltdc-rotation",
++					  &ldev->panel_rotation))
++			DRM_INFO("panel hardware rotation 0x%x\n",
++				 ldev->panel_rotation);
++		of_node_put(chosen);
++	}
+ 
+ 	/* Get number of endpoints */
+ 	nb_endpoints = of_graph_get_endpoint_count(np);
+diff --git a/drivers/gpu/drm/stm/ltdc.h b/drivers/gpu/drm/stm/ltdc.h
+--- a/drivers/gpu/drm/stm/ltdc.h
++++ b/drivers/gpu/drm/stm/ltdc.h
+@@ -71,6 +71,7 @@
+ 	bool vblank_active;
+ 	u32 crc;
+ 	u32 max_burst_length;
++	u32 panel_rotation;	/* V10 default panel hw orientation */
+ 	struct reserved_mem *rot_mem;
+ 	struct reset_control *rstc;
+ 	struct stm32_firewall firewall[LTDC_MAX_FIREWALL];

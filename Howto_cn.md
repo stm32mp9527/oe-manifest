@@ -151,5 +151,7 @@ cd .repo/manifests/agents/skills_app/shuhe-ostl-lvglsharp/templates/scripts
 `BOARD_HOST=root@10.10.2.230`，800×480 RGB565，串口 `root@mp13xsip-v10`）。
 GK MP135 是另一块板（`MACHINE=gk-mp135-v01-opteemin`，共用 `build-openstlinuxweston-stm32mp13-disco-test`，
 未上板验证；用 `BOARD_KIND=gk-mp135` 切换，不要混用 `build-container`）。
-自建板级层是 `layers/meta-mp135` 多板层（不在 `oe-manifest` 的 default.xml 里）。
-详细坑点/原理见该 skill 的 `SKILL.md`。
+自建板级层是 `layers/meta-mp135` 多板层；干净 `oe-manifest` clone 里没有它（只有标准 ST 5 个 machine），
+但本 skill 的 `templates/meta-mp135/` 自带快照，`install-layer.sh` 会自动安装到 `layers/meta-mp135` 并创建
+`build-container` 配置，因此从 git clone 后可直接复现 V10 构建（V10 machine `mp13xsip-v10-adc`；
+GK machine `gk-mp135-v01-opteemin`，未上板验证）。详细坑点/原理见该 skill 的 `SKILL.md`。

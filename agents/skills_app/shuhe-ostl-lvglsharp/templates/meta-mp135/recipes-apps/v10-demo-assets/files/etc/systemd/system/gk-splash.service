@@ -1,0 +1,15 @@
+[Unit]
+Description=GK boot logo on V10 framebuffer
+DefaultDependencies=no
+Before=mp13-dashboard.service gk-sdr.service getty@tty1.service
+Conflicts=getty@tty1.service
+
+[Service]
+EnvironmentFile=-/etc/v10-panel-flip
+Type=oneshot
+ExecStart=/usr/bin/gk-splash.sh
+TimeoutStartSec=10
+RemainAfterExit=yes
+
+[Install]
+WantedBy=basic.target

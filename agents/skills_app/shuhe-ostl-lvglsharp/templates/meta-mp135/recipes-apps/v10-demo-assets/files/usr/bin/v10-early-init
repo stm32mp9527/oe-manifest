@@ -1,0 +1,55 @@
+#!/bin/sh
+# V10 early init: put the 数核智能 boot logo on the LCD as soon as the
+# display controller is up, then hand PID 1 to systemd immediately.
+# systemd boots in parallel while the logo stays on screen; mp13-dashboard
+# replaces it with the dashboard as soon as its init/first frame is ready.
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+export PATH
+
+mount -t proc proc /proc 2>/dev/null || true
+mount -t sysfs sysfs /sys 2>/dev/null || true
+mount -t devtmpfs devtmpfs /dev 2>/dev/null || true
+
+# Per-panel orientation (7" upside down: FLIP_Y=1; 5": FLIP_Y=0).
+FLIP_X=0
+FLIP_Y=1
+[ -f /etc/v10-panel-flip ] && . /etc/v10-panel-flip
+
+# Load the display stack only if it was not built into the kernel.
+
+if [ ! -c /dev/fb0 ]; then
+    /sbin/modprobe -a panel-simple pwm_bl pwm-stm32 stm-drm >/dev/null 2>&1 || {
+        for m in panel-simple pwm_bl pwm-stm32 stm-drm; do
+            /sbin/modprobe "$m" >/dev/null 2>&1 || true
+        done
+    }
+fi
+
+i=0
+while [ ! -c /dev/fb0 ] && [ "$i" -lt 100 ]; do
+    sleep 0.01
+    i=$((i + 1))
+done
+
+# Play the 数核智能 logo animation in the background while systemd boots.
+# No idle wait: the animation overlaps real boot work; its final assembled
+# frame stays on the LCD until dashboard fades it out and takes over.
+rm -f /dev/v10-logo-running /dev/v10-logo-done
+if [ -c /dev/fb0 ] && [ -x /usr/bin/v10-bootanim ]; then
+    : > /dev/v10-logo-running
+    GK_FLIP_X=$FLIP_X GK_FLIP_Y=$FLIP_Y /usr/bin/v10-bootanim >/dev/null 2>&1 &
+fi
+
+# Start the dashboard supervisor now (before systemd finishes loading units).
+# The dashboard itself waits for bootanim's marker, does its init during the
+# logo, fades it out and draws.  No systemd unit-load wait in the boot path.
+if [ -x /usr/bin/v10-dashboard-run ]; then
+    /usr/bin/v10-dashboard-run >/dev/null 2>&1 &
+fi
+
+# One-time background fix of the saved U-Boot environment (bootdelay 1 -> 0).
+if [ -x /usr/bin/v10-uboot-bootdelay0 ]; then
+    /usr/bin/v10-uboot-bootdelay0 >/dev/null 2>&1 &
+fi
+
+exec /lib/systemd/systemd

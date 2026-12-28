@@ -1,0 +1,33 @@
+#!/bin/sh
+# GK MP135 fast boot early init (PID 1 before systemd):
+#   1) immediate root shell on ttySTM0 (serial debug / recovery)
+#   2) keep BL2/kernel Logo visible briefly, then clear the screen and start
+#      the tty1 login prompt on a clean console (no permanent Logo background)
+#   3) hand PID 1 to systemd; network/udev continue in background
+# Recovery: remove init=/usr/bin/gk-early-init from /boot/extlinux/extlinux.conf
+echo
+echo "gk-mp135-v01 login: root (early shell)"
+/bin/sh -i </dev/ttySTM0 >/dev/ttySTM0 2>&1 &
+echo $! > /dev/gk-early-shell.pid
+
+# Rootfs is already mounted by the kernel before init runs.  Keep the Logo
+# from BL2/kernel on screen for a short time so slow HDMI monitors can lock
+# and show it, then clear the whole VT and start agetty on the clean screen.
+# NOTE: with loglevel=0 the console cursor starts on row 1, so the old
+# approach (start agetty first, later clear rows 1..43) erased the login
+# prompt together with the Logo and left a black screen.  Clearing first and
+# starting agetty afterwards guarantees the login prompt stays visible.
+(
+    sleep 1.0
+    printf '\033[2J\033[H' > /dev/tty1
+    while :; do
+        /sbin/agetty --noclear -l /usr/bin/gk-login-clear tty1 linux </dev/null >/dev/null 2>&1 &
+        echo $! > /dev/gk-early-agetty.pid
+        wait $!
+        sleep 1
+    done
+) &
+echo $! > /dev/gk-early-agetty-loop.pid
+
+# Hand PID 1 to systemd (keeps systemd services/network/udev behavior).
+exec /lib/systemd/systemd

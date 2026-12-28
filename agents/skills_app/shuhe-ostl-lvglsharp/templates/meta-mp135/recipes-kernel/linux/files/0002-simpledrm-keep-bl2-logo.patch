@@ -1,0 +1,25 @@
+diff --git a/drivers/gpu/drm/tiny/simpledrm.c b/drivers/gpu/drm/tiny/simpledrm.c
+index 30676b107303..113f6e460b1e 100644
+--- a/drivers/gpu/drm/tiny/simpledrm.c
++++ b/drivers/gpu/drm/tiny/simpledrm.c
+@@ -519,14 +519,17 @@ static void simpledrm_primary_plane_helper_atomic_disable(struct drm_plane *plan
+ 							  struct drm_atomic_state *state)
+ {
+ 	struct drm_device *dev = plane->dev;
+-	struct simpledrm_device *sdev = simpledrm_device_of_dev(dev);
+ 	int idx;
+ 
+ 	if (!drm_dev_enter(dev, &idx))
+ 		return;
+ 
+-	/* Clear screen to black if disabled */
+-	iosys_map_memset(&sdev->screen_base, 0, 0, sdev->pitch * sdev->mode.vdisplay);
++	/*
++	 * GK boot logo: BL2 already drew the 1280x720 logo into the fixed
++	 * 0xc7100000 framebuffer before Linux starts. Do not clear the
++	 * framebuffer when the plane is disabled, so simpledrm -> fbcon
++	 * handover keeps the logo on screen continuously.
++	 */
+ 
+ 	drm_dev_exit(idx);
+ }

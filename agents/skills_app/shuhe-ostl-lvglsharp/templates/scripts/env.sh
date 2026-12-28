@@ -1,13 +1,15 @@
 #!/usr/bin/env bash
 # Shared discovery helper for the LVGLSharp/STM32MP13 Yocto skill.
 #
-# Board/layer mapping in this lab (NOT two separate layer directories):
+# Board/layer mapping (current lab workspace reality):
 #   - self-built board layer: <ROOT>/layers/meta-mp135 (multi-board, per-machine conf + board-dts)
+#     This layer is NOT in default.xml; the skill ships a snapshot in templates/meta-mp135
+#     and install-layer.sh materializes it if missing (clone-reproducible).
 #   - mp13xsip-v10 : MACHINE=mp13xsip-v10-adc, canonical build dir=<ROOT>/build-container
 #   - gk-mp135     : MACHINE=gk-mp135-v01-opteemin, build dir=<ROOT>/build-openstlinuxweston-stm32mp13-disco-test
 #
 # Overrides: BOARD_KIND=mp13xsip-v10|gk-mp135|generic, BUILD_DIR, EXPECTED_MACHINE,
-#            YOCTO_ROOT, DOTNET_ROOT, BOARD_HOST
+#            YOCTO_ROOT, DOTNET_ROOT, BOARD_HOST, YOCTO_DL_DIR, YOCTO_SSTATE_DIR
 set -euo pipefail
 _SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 if [ -z "${YOCTO_ROOT:-}" ]; then
@@ -27,27 +29,33 @@ case "$BOARD_KIND" in
     _PREFERRED_BUILD="build-container"
     _FALLBACK_BUILD="build-openstlinuxweston-stm32mp13-disco-test"
     _DEFAULT_BOARD_HOST="root@10.10.2.230"
+    _TEMPLATE_DIR="v10"
     ;;
   gk-mp135|gk|gk-mp135-v01-opteemin)
     _DEFAULT_MACHINE="gk-mp135-v01-opteemin"
     _PREFERRED_BUILD="build-openstlinuxweston-stm32mp13-disco-test"
     _FALLBACK_BUILD="build-container"
     _DEFAULT_BOARD_HOST="root@10.10.2.102"
+    _TEMPLATE_DIR="gk"
     ;;
-  generic|stm32mp13-disco-test|stm32mp13-disco|""|*)
+  generic|stm32mp13-disco-test|stm32mp13-disco|stm32mp13-disco-dk|*)
     _DEFAULT_MACHINE=""
     _PREFERRED_BUILD="build-openstlinuxweston-stm32mp13-disco-test"
     _FALLBACK_BUILD="build-container"
     _DEFAULT_BOARD_HOST=""
+    _TEMPLATE_DIR=""
     ;;
 esac
 export EXPECTED_MACHINE="${EXPECTED_MACHINE-${_DEFAULT_MACHINE}}"
+export _LVGL_TEMPLATE_DIR="$_TEMPLATE_DIR"
 
 if [ -z "${BUILD_DIR:-}" ]; then
   if [ -d "$YOCTO_ROOT/$_PREFERRED_BUILD/conf" ]; then
     BUILD_DIR="$YOCTO_ROOT/$_PREFERRED_BUILD"
   elif [ -d "$YOCTO_ROOT/$_FALLBACK_BUILD/conf" ]; then
     BUILD_DIR="$YOCTO_ROOT/$_FALLBACK_BUILD"
+  elif [ -n "$_TEMPLATE_DIR" ]; then
+    BUILD_DIR="$YOCTO_ROOT/$_PREFERRED_BUILD"
   else
     _CONF="$( { find "$YOCTO_ROOT" -maxdepth 2 -type f -path '*/conf/local.conf' -printf '%h\n' 2>/dev/null || true; } | head -n 1)"
     if [ -n "$_CONF" ]; then
@@ -72,7 +80,7 @@ export SSH_OPTS="${SSH_OPTS:--o StrictHostKeyChecking=no -o UserKnownHostsFile=/
 check_machine() {
   echo "[info] YOCTO_ROOT=$YOCTO_ROOT"
   echo "[info] BUILD_DIR=$BUILD_DIR"
-  echo "[info] BOARD_KIND=$BOARD_KIND  MACHINE=${ACTUAL_MACHINE:-<unknown>}  EXPECTED_MACHINE=${EXPECTED_MACHINE:-<any>}"
+  echo "[info] BOARD_KIND=$BOARD_KIND  MACHINE=${ACTUAL_MACHINE:-<will be created>}  EXPECTED_MACHINE=${EXPECTED_MACHINE:-<any>}"
   if [ -n "$EXPECTED_MACHINE" ] && [ -n "$ACTUAL_MACHINE" ] && [ "$EXPECTED_MACHINE" != "$ACTUAL_MACHINE" ]; then
     echo "ERROR: build dir MACHINE ($ACTUAL_MACHINE) != expected ($EXPECTED_MACHINE)." >&2
     echo "       Use BOARD_KIND=mp13xsip-v10 (build-container, mp13xsip-v10-adc) or" >&2

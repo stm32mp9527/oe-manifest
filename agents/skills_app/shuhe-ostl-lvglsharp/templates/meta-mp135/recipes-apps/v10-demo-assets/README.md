@@ -1,0 +1,75 @@
+# V10 demo runtime scripts/assets
+
+Source of truth for files installed into the V10 demo rootfs images.
+
+Runtime scripts:
+- `files/root/mp13-sdr-once.sh`: one-shot SDR service wrapper (PF12 / 5 MS/s).
+  Restores PF12 finite-capture + dashboard on exit.
+- `files/root/adc/use-5ms.sh`: `adc_capture -c 6` (PF12/INP6).
+- `files/root/pwm-dac-load.sh`: load `snd-pwm-dac.ko`, brief card wait.
+
+Orientation + fast boot (2026-12-18, panel profile 2026-12-19):
+- `files/usr/bin/v10-early-init`: kernel `init=` helper. Mounts proc/sys/dev,
+  loads the display stack, launches `v10-bootanim` in the background while
+  systemd boots, then execs `/lib/systemd/systemd` immediately (no idle wait).
+  Panel orientation is read from kernel DTB `/chosen` properties
+  `v10,panel-flip-x/y` + `v10,panel-invert-x/y`; early-init writes the unified
+  `/etc/v10-panel-flip` (`FLIP_*`, `INVERT_*`, `GK_*` lines) and exports `GK_*`
+  for bootanim/dashboard-run. Older DTBs without these properties fall back to
+  the existing `/etc/v10-panel-flip`. After `fb0` is ready it writes backlight
+  brightness=2/10 (PWM table 22/255 ≈ 8.6%; kernel DTB default 0 prevents boot
+  flash and keeps 5V 1A supply margin). It also runs the dashboard supervisor
+  in a forked child (same /dev/v10-dashboard.* protocol) so the 337 KB
+  `v10-dashboard-run` binary is not cold-loaded on the boot path; the external
+  binary is kept as fallback/compatibility.
+  `v10-bootanim` uses 6 VSYNC frames + 5 ms hold (fast logo, 5" panel measured
+  logo-done 0.69 s, dashboard-ready 0.74 s). `mp13-dashboard` skips the
+  FBIO_WAITFORVSYNC probe in fb_open, uses one-step 50% fade, scans /proc once
+  for music, and reports BRIGHT 2/10.
+- `files/usr/bin/v10-dashboard-run` / `v10-dashboard-run.c`: static early
+  dashboard supervisor; prefers inherited `GK_*` env, otherwise reads
+  `/etc/v10-panel-flip` with all four FLIP/INVERT fields.
+- `files/usr/share/v10-logo.{rgb565,xrgb8888}`: 800x480 数核智能 boot mark
+  (generated from dashboard `logo_bits.h`), used by v10-bootanim.
+- `files/etc/systemd/system/mp13-dashboard.service`: starts as early as
+  possible (`DefaultDependencies=no`), uses
+  `EnvironmentFile=-/etc/v10-panel-flip` instead of hardcoded 7in/5in env.
+  The static 数核智能 logo animation runs from early init in parallel with
+  systemd; dashboard does init + fade-out and draws immediately.
+- `files/etc/systemd/system/mp135-pf12-adc.service`: DefaultDependencies=no;
+  no longer gates the dashboard (PF12 only needed when SCOPE is opened).
+- `files/etc/systemd/system/mp13-sdr-once.service`,
+  `files/etc/systemd/system/mp13-terminal.service`,
+  `files/etc/systemd/system/gk-splash.service`: all use
+  `EnvironmentFile=-/etc/v10-panel-flip`; SDR/terminal scripts also source the
+  file and export `GK_*` for manual launches.
+- `files/usr/bin/gk-splash.sh`: legacy first logo; disabled in final image.
+
+One rootfs works with 7in and 5in: each bootfs DTB carries its timing in
+`panel-rgb/panel-timing` plus its panel profile in `/chosen`; no per-panel
+service env edit is needed (7in: flip-y=1/invert-y=1, 5in: all 0).
+
+Fast-boot iteration 2 (demoopt4):
+- `files/usr/bin/v10-dashboard-run` / `v10-dashboard-stop`: early dashboard
+  supervisor launched directly by v10-early-init (bypasses ~1.8s systemd
+  unit-load path); stopped before SDR/TERMINAL; mp13-dashboard.service remains
+  for explicit `systemctl start` after SDR/TERMINAL exits and is removed from
+  basic.target.wants for auto-start.
+- `files/root/mp13-sdr-once.sh` / `root/mp13-terminal.sh` call
+  v10-dashboard-stop before taking over fb0.
+- FIP-A/FIP-B U-Boot default environment patched `bootdelay=1` -> `0`
+  (fip-5ms-vco900-olduboot.bin / fip-stm32mp135f-mp13xsip-v10-adc-optee-emmc.bin);
+  `recipes-apps/lcd-fix/files/v10-uboot-bootdelay0.c` patches an existing saved
+  u-boot-env record (CRC preserved, serial# kept) once in background at boot,
+  since FlashLayout keeps u-boot-env row = none.
+
+.NET demo button (demoopt6):
+- Dashboard adds top-right button `06  .NET DEMO` (key 6 / control cmd
+  `dotnet`). It calls `files/root/dotnet-demo-play.sh`, which runs the .NET 8
+  direct-framebuffer demo for 20 s over the blocked dashboard process at
+  30 fps (respects /etc/v10-panel-flip for Y/X flip; 7" only Y flip, stride
+  1664 per-row, FBIO_WAITFORVSYNC single write), then returns and dashboard
+  redraws immediately. Runtime files live in /root/dotnet-demo (built from
+  recipes-apps/v10-dotnet-demo sources, ReadyToRun+trim).
+- Thermal trips raised further: kernel.dts cpu_alert 120000 / cpu_crit 125000
+  (MP135 max junction 125 C); 7in/5in bootfs DTB updated separately.

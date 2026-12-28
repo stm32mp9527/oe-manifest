@@ -1,0 +1,9 @@
+[Unit]
+Description=YT8531 PHY tune after boot
+
+[Timer]
+OnBootSec=20s
+Unit=phy-tune.service
+
+[Install]
+WantedBy=timers.target

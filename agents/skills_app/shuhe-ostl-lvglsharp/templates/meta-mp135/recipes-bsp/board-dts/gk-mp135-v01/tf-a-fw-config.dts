@@ -1,0 +1,32 @@
+// SPDX-License-Identifier: (GPL-2.0+ OR BSD-3-Clause)
+/*
+ * STM32MP135D-256M 板级 FW_CONFIG
+ *
+ * 与 DK 唯一差别：DDR 容量。DK 为 4Gb = 512MB，本板为 2Gb = 256MB。
+ * 该值决定 TF-A 向后续阶段报告的可用内存范围，必须与本板实际容量一致。
+ */
+#define DDR_SIZE	0x10000000 /* 256MB */
+#include "stm32mp13-fw-config.dtsi"
+
+/*
+ * MCE（内存加密）段：**必须保留**，不要删。
+ *
+ * 2026-10-12 曾把它整段去掉，上板直接 panic：
+ *     INFO:  FCONF: Reading firmware configuration information for: mce_config
+ *     ERROR: FCONF: Can't find st,mem-encrypt compatible in dtb
+ *     PANIC at PC : 0x2ffeb389
+ * 原因见 drivers/st/mce/stm32_mce.c 的 fconf_populate_mce()：只有
+ * "开片(STM32MP_CHIP_SEC_OPEN) 且不支持认证" 时才提前返回跳过；本板不满足，
+ * 所以这个节点是必需的，找不到就 ERROR 然后 panic。
+ *
+ * 之前看到的
+ *     ERROR: MCE: start/end address higher than physical end
+ * 不是这一段造成的 —— 那次的 FW_CONFIG 根本不是本板的：FIP 里长期是 DK 的
+ * 512MB 配置，MCE 段落在 0xDE000000，超出本板 256MB 的物理末端 0xCFFFFFFF。
+ *
+ * 下面这个 dtsi 会按本文件的 DDR_SIZE 算范围：
+ *     DDR_SEC_BASE = 0xC0000000 + (0x10000000 - 0x02000000) = 0xCE000000
+ *     DDR_SEC_SIZE = 0x02000000  → 末端 0xCFFFFFFF，正好等于物理末端
+ * 能通过 check_region_settings()。
+ */
+#include "stm32mp13-fw-config-mem-encrypt.dtsi"
