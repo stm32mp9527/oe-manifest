@@ -14,7 +14,7 @@
   干净 `oe-manifest` clone 里没有它，`install-layer.sh` 在缺失时自动复制到 `layers/meta-mp135`）。
 - `v10/`、`gk/`：两个 build 目录的 `local.conf` / `bblayers.conf` / `templateconf.cfg` 模板
   （`@YOCTO_DL_DIR@` 由脚本替换；干净 clone 首次自动生成 build-container 或
-  build-openstlinuxweston-stm32mp13-disco-test；SSTATE_DIR 固定用新 build 目录自己的 sstate-cache，不复用其他构建）。
+  build-openstlinuxweston-stm32mp13-disco-test；不设 `YOCTO_DL_DIR` 时 DL_DIR 指向新 build 自己的 downloads 并自动联网下载；SSTATE_DIR 固定用新 build 目录自己的 sstate-cache，不复用其他构建）。
 - `scripts/`：一键构建部署脚本
   - `bootstrap-dotnet.sh` / `install-layer.sh` / `build.sh [--image]` / `deploy.sh` / `verify.sh [--reboot]` /
     `capture.sh [png]` / `subset-font.sh` / `run-all.sh [build|all]`

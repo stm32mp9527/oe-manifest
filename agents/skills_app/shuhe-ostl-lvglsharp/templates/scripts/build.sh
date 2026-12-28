@@ -6,6 +6,13 @@ check_machine
 WANT_IMAGE=0
 [ "${1:-}" = "--image" ] && WANT_IMAGE=1
 
+# Clean clone convenience: if the build dir is not prepared yet, materialize
+# meta-mp135/meta-lvglsharp and the build config template automatically.
+if [ ! -f "$BUILD_DIR/conf/local.conf" ]; then
+  echo "[..] build dir $BUILD_DIR is not initialized; running install-layer.sh"
+  "$SCRIPT_DIR/install-layer.sh"
+fi
+
 # Fresh machines may not have the .NET 10 SDK yet. Reuse a system SDK when
 # available, otherwise install it into DOTNET_ROOT via bootstrap-dotnet.sh.
 if ! "$DOTNET_ROOT/dotnet" --list-sdks 2>/dev/null | grep -q '^10\.'; then

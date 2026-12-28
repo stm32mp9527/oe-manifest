@@ -75,9 +75,10 @@ description: |
     `gk-mp135` → `build-openstlinuxweston-stm32mp13-disco-test`；并校验 `conf/local.conf` 的
     `MACHINE`（不匹配直接报错，避免再次混用）。也可显式 `BUILD_DIR=... EXPECTED_MACHINE=...`。
   - 干净 clone 上首次 `install-layer.sh` 会自动创建 `build-container`（`MACHINE=mp13xsip-v10-adc`）；
-    只允许通过 `YOCTO_DL_DIR` 复用已有的 `downloads` 下载缓存（不设则下载到新 build 目录）；
+    **新电脑不需要预先有 downloads**：不设 `YOCTO_DL_DIR` 时 bitbake 自动联网下载到新 build 的
+    `<build>/downloads`；若通过 `YOCTO_DL_DIR` 复用缓存，只允许复用 downloads。
     **不允许复用其他 build 的 `sstate-cache` / `tmp-glibc` / layer 拷贝**，新 build 必须自己在
-    `<build>/sstate-cache` 里从源码编译（学习/复现要求；首次构建需联网或共享 downloads）。
+    `<build>/sstate-cache` 里从源码编译（学习/复现要求；无 downloads 时首次需联网下载数 GB~数十 GB 源码）。
   - **本 skill 当前上板实测只做了 V10**；GK 尚未上板验证（GK 是 `gk-early-init`/HDMI/fastboot 流程，
     不是 V10 的 `v10-early-init`/`v10-dashboard-stop`；上 GK 前要单独处理/验证显示接管）。
 - 板子：**脚本不预设固定板子 IP**，`deploy.sh`/`verify.sh`/`capture.sh` 前必须显式设置
@@ -100,17 +101,18 @@ repo init -u https://github.com/stm32mp9527/oe-manifest.git -b shuhe-dev -m defa
 repo sync -j8
 sh .repo/manifests/agents/setup.sh
 cd .repo/manifests/agents/skills_app/shuhe-ostl-lvglsharp/templates/scripts
-# 唯一允许复用的是 downloads（下载缓存）；sstate-cache/编译产物必须新 build 自己生成
-export YOCTO_DL_DIR=<已有 downloads 目录>    # 可选；不设则自行下载
+# 新电脑可完全不设置 YOCTO_DL_DIR（bitbake 自动下载到新 build 的 downloads）
+# 若复用旧下载缓存，只允许复用 downloads；sstate-cache/编译产物必须新 build 自己生成
+# export YOCTO_DL_DIR=<已有 downloads 目录>
 ```
 
 ```bash
 cd <ROOT>/.repo/manifests/agents/skills_app/shuhe-ostl-lvglsharp/templates/scripts
 
 # 构建机（容器）内（默认 BOARD_KIND=mp13xsip-v10 → build-container）：
-./bootstrap-dotnet.sh      # 安装/检查 .NET 10 SDK 到 ~/.dotnet
-./install-layer.sh         # 复制 templates/meta-lvglsharp -> <ROOT>/layers/meta-lvglsharp 并 add-layer（自动备份 bblayers）
-./build.sh                 # bitbake lvglsharp-demo（加 --image 同时 bitbake shuhe-test-image-core）
+./bootstrap-dotnet.sh      # 安装/检查 .NET 10 SDK 到 ~/.dotnet（build.sh 也会自动检查）
+./install-layer.sh         # 复制 templates/meta-mp135 + meta-lvglsharp，生成/补齐 build 配置（build.sh 缺配置时也会自动执行）
+./build.sh                 # bitbake lvglsharp-demo；无 downloads 时自动联网下载（加 --image 同时 bitbake shuhe-test-image-core）
 
 # 能访问板子的机器（BOARD_HOST 必填；换成实际 V10 IP）：
 export BOARD_HOST=root@<V10-IP>

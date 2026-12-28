@@ -6,7 +6,7 @@
 
 ## 0. 一句话目标
 
-从 GitHub 上的 `oe-manifest`（`shuhe-dev` 分支）**全新 repo init/sync** 一份工作区，不改动任何已有旧工作区；只允许复用已有的 `downloads` 下载缓存（不能复用别人的 sstate-cache / tmp-glibc / 编译产物 / layer 拷贝），用标准 Yocto 流程完成：
+从 GitHub 上的 `oe-manifest`（`shuhe-dev` 分支）**全新 repo init/sync** 一份工作区，不改动任何已有旧工作区；**不要求新电脑预先有 downloads 缓存**——没有时由 bitbake 自动联网下载到新 build 的 `downloads/`；如果已有下载缓存，只允许复用 `downloads`（不能复用别人的 sstate-cache / tmp-glibc / 编译产物 / layer 拷贝），用标准 Yocto 流程完成：
 
 1. 安装自建板级层 `meta-mp135`（V10/GK machine 在这里，**不在**标准 `meta-st` 里）和 LVGLSharp 应用层 `meta-lvglsharp`；
 2. 在 V10 的构建目录 `build-container` 里 `bitbake lvglsharp-demo`，生成 `/opt/lvglsharp-demo` 的 .deb；
@@ -34,8 +34,8 @@
 ## 2. 硬性规则（必须遵守）
 
 1. **干净工作区**：在当前 Linux 构建机上新建空目录（例如 `$HOME/work/lvgl-demo-YYYYmmdd-HHMMSS`，或任意空目录）；**不要动已有工作区/构建目录，也不要覆盖别人的 `layers/meta-mp135`**。
-2. **只允许复用 downloads**：
-   - 如果你从同事/实验室拿到已有的 `downloads` 目录，可以 `export YOCTO_DL_DIR=<已有 downloads 目录>`；**全新电脑没有这个目录就跳过**，让 bitbake 联网下载到新 build 的 `downloads`；
+2. **downloads 规则（新电脑不需要预先准备 downloads）**：
+   - 如果你从同事/实验室拿到已有的 `downloads` 目录，可以 `export YOCTO_DL_DIR=<已有 downloads 目录>`；**全新电脑没有这个目录就跳过**，bitbake 会自动联网下载到新 build 自己的 `$BUILD_DIR/downloads`；
    - **绝对不要设置 `SSTATE_DIR`/`SSTATE_MIRRORS` 指向旧构建，不要拷贝旧 `sstate-cache`、`tmp-glibc`、`build-*` 或已编译产物**。新 build 必须在自己的 `build-container/sstate-cache` 里从源码编译；
    - 不要从别人的工作区拷贝 `meta-mp135`/其它层，必须用本仓库 skill 模板自带的层（这样才是 clone 可复现）。
 3. 不改 kernel / U-Boot / TF-A / OP-TEE / DTS / 分区，不刷机；只构建/安装用户态应用包并启用 systemd 服务。
@@ -48,7 +48,7 @@
 
 - **Linux 构建机**：推荐 x86_64 的 Ubuntu 22.04/24.04 或其他等效 Linux（arm64 未在本文验证）；Windows/macOS 需要 WSL2、Docker 或 Linux VM，脚本不能原生跑在非 Linux shell。
 - **磁盘**：至少 60GB 可用（只构建 `lvglsharp-demo`；若还要 `--image` 完整镜像需要更多空间，建议 ≥100GB）。
-- **网络**：能访问 GitHub（`repo sync`）和 `dot.net`（首次安装 .NET 10 SDK；若预装 SDK 可离线）；bitbake 首次构建还需要能拉取 Yocto/ST 源码（除非提供了 downloads 缓存）。
+- **网络**：能访问 GitHub（`repo sync`）和 `dot.net`（首次安装 .NET 10 SDK；若预装 SDK 可离线）；没有 `downloads` 缓存时，bitbake 需要联网下载 Yocto/工具链/源码包（数据量可能数 GB 到数十 GB，视构建目标而定）；若已有 downloads 缓存可只复用下载缓存加速。
 - **基础命令**：`git`、`repo`、`python3`、`curl`（或 `wget`）、`ssh`（仅上板部署需要）。
 - **可选板子**：能通过 SSH 到达 V10（板端 dropbear，默认 22 端口）。**没有板子也能完成阶段 A 并汇报构建产物**，不要猜密码或改网络。
 
@@ -153,7 +153,7 @@ grep -q 'meta-lvglsharp' "$WS/build-container/conf/bblayers.conf"
 ./build.sh              # bitbake lvglsharp-demo（首次会从源码编译依赖；可能耗时较久，耐心等待）
 ```
 
-> 第一次构建可能需要数小时（取决于 CPU/网络/是否提供 downloads），首次要从源码编译工具链和依赖；只要 `build.sh` 没有报错退出就继续等待/查看日志。
+> 第一次构建可能需要数小时（取决于 CPU/网络/是否提供 downloads），首次要从源码编译工具链和依赖，且没有 downloads 缓存时还需要先联网下载源码包；只要 `build.sh` 没有报错退出就继续等待/查看日志。全新电脑没有 `YOCTO_DL_DIR` 也可以直接这样构建。
 > 演示流程只需要构建应用包并部署到已有 base rootfs 的板子；若要从空盘生成完整系统镜像，可在同一环境执行 `./build.sh --image`（首次全量编译耗时很长，且需要更大磁盘）。
 
 ### 阶段 A 验收（必须看到这些结果）
@@ -244,7 +244,7 @@ BOARD_HOST="$BOARD_HOST" "$SCRIPTS/capture.sh" ./fb.png
 | 磁盘不足 / 构建中 OOM | 确认 `$WS` 所在分区 ≥60GB（完整镜像更多）；不要复用 sstate/tmp；清理无关大文件后重试 |
 | clone 后 `layers/meta-st` 只有 `stm32mp13-disco-dk/-test/-disco/stm32mp1/stm32mp1-efi`，看不到 V10/GK | 正常；那是标准 ST 层。运行 `install-layer.sh` 后 `layers/meta-mp135/conf/machine/` 才会出现 `mp13xsip-v10*`、`gk-mp135-v01*` |
 | `install-layer.sh` 报 `MACHINE != expected` | 你误用了旧工作区或 GK build 目录；回到新建的 `$WS`，不要覆盖旧目录 |
-| 构建缺少下载包/网络超时 | 如果你有已有 downloads 缓存，设置 `YOCTO_DL_DIR=<目录>` 后删除新建的 `$WS/build-container` 重新 `install-layer.sh`；不要复用 sstate |
+| 构建缺少下载包/网络超时 | 没有 downloads 缓存时 bitbake 会自动联网下载；若网络不稳可重试/配置代理，或有旧缓存时设置 `YOCTO_DL_DIR=<目录>` 后删除新建的 `$WS/build-container` 重新 `install-layer.sh`；不要复用 sstate |
 | `dpkg -i` 报缺 `libc6/libgcc1/libstdc++6` | 板上的 dpkg 数据库不完整但运行库存在；`deploy.sh` 已用 `dpkg -i --force-depends`，服务 active 即正常 |
 | 板上还是旧看板/登录提示 | V10 service 会自动 `ExecStartPre=-/usr/bin/v10-dashboard-stop`；确认 `/opt/lvglsharp-demo/lvglsharp-demo` 存在、`systemctl status lvglsharp-demo` 无错误、`journalctl -u lvglsharp-demo -n 50` |
 | 板子不可达 | 板子只接在局域网/串口上；不要改网卡/路由；跳过部署并报告阶段 A 的 deb 路径 |

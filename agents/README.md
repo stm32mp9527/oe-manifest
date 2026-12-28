@@ -52,7 +52,7 @@ cd .repo/manifests/agents/skills_app/shuhe-ostl-lvglsharp/templates/scripts
 ./install-layer.sh          # 默认 V10：layers/meta-mp135 + layers/meta-lvglsharp + build-container
 # GK（暂未上板验证）：BOARD_KIND=gk-mp135 ./install-layer.sh
 ./build.sh                  # bitbake lvglsharp-demo -> build-container/tmp-glibc/deploy/deb/.../*.deb
-# 仅允许复用 downloads 缓存：export YOCTO_DL_DIR=<已有 downloads 目录>；sstate/tmp 不能复用别人的
+# 新电脑无需 downloads，自动联网下载；若复用旧缓存仅允许 downloads（YOCTO_DL_DIR=...），sstate/tmp 不能复用
 ```
 
 全新电脑需要先安装 `repo` 和 Yocto 构建依赖（见 `../REPRODUCE_V10_LVGLSHARP.md` §3），
