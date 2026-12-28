@@ -147,5 +147,9 @@ cd .repo/manifests/agents/skills_app/shuhe-ostl-lvglsharp/templates/scripts
 ./capture.sh /tmp/fb.png   # 读取 /dev/fb0 转 PNG 目视确认界面
 ```
 
-当前实测板：MP13xSIP V10（`BOARD_HOST=root@10.10.2.230`，800×480 RGB565，串口 `root@mp13xsip-v10`）。
-其它板用 `BOARD_HOST=root@<ip>` 覆盖。详细坑点/原理见该 skill 的 `SKILL.md`。
+当前实测板：MP13xSIP V10（`MACHINE=mp13xsip-v10-adc`，构建目录 `build-container`，
+`BOARD_HOST=root@10.10.2.230`，800×480 RGB565，串口 `root@mp13xsip-v10`）。
+GK MP135 是另一块板（`MACHINE=gk-mp135-v01-opteemin`，共用 `build-openstlinuxweston-stm32mp13-disco-test`，
+未上板验证；用 `BOARD_KIND=gk-mp135` 切换，不要混用 `build-container`）。
+自建板级层是 `layers/meta-mp135` 多板层（不在 `oe-manifest` 的 default.xml 里）。
+详细坑点/原理见该 skill 的 `SKILL.md`。

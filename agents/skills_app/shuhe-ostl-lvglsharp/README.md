@@ -15,11 +15,18 @@ STM32MP13（OpenSTLinux scarthgap）添加 **.NET 10 + LVGLSharp 图形程序 + 
   - `subset-font.sh` 从 `fonts-src/NotoSansSC-Regular.otf` 按源码字符生成 46KB 子集字体
   - `run-all.sh` bootstrap → install → build → deploy → verify --reboot
 
-当前实测板卡：**MP13xSIP V10**（800×480 RGB565，`/dev/fb0`=`stmdrmfb`，`stride=1664`，
-root dropbear key 登录，串口 `/dev/ttyUSB0` 115200 `root@mp13xsip-v10`）。
-脚本默认 `BOARD_HOST=root@10.10.2.230`；该 IP 已写入板端
-`/etc/systemd/network/81-wired-end1.network`（保留原 `10.0.1.102/24`），重启后仍可直连。
-换板请设置 `BOARD_HOST`、`YOCTO_ROOT`、`BUILD_DIR`、`DOTNET_ROOT`。
+板卡/构建目录映射（当前工作区实测整理）：
+- **MP13xSIP V10**（本 skill 唯一上板实测的板）：`MACHINE=mp13xsip-v10-adc`，
+  构建目录 `build-container`；`BOARD_KIND=mp13xsip-v10`，默认 `BOARD_HOST=root@10.10.2.230`。
+- **GK MP135 V01**：`MACHINE=gk-mp135-v01-opteemin`，共用构建目录
+  `build-openstlinuxweston-stm32mp13-disco-test`（为省硬盘与 V10 的 test 构建共用）；
+  `BOARD_KIND=gk-mp135`。**GK 未上板验证**，不应当当作已完成；GK 是 gk-early-init/HDMI/fastboot 流程。
+- 自建板级层是 `layers/meta-mp135` 一个多板层（里面按 machine 分 V10/GK），不是两个独立 layer 目录；
+  它不在 `oe-manifest` 的 `default.xml` 里，干净 clone 只有标准 meta-st 层，构建自研板镜像需已有该层。
+- 换板请用 `BOARD_KIND`/`BUILD_DIR`/`EXPECTED_MACHINE`/`BOARD_HOST` 显式指定；脚本会校验 `MACHINE`，
+  不匹配直接失败，避免把 GK 构建目录的结果装到 V10（之前踩过的错）。
+- V10 板实验网地址 `10.10.2.230` 是手工写入板端 `/etc/systemd/network/81-wired-end1.network`
+  （保留原 `10.0.1.102/24`），不是 layer 自动生成的。
 
 演示方式（克隆/同步仓库后）：
 
@@ -40,5 +47,7 @@ sh .repo/manifests/agents/setup.sh   # 把 agents/skills_*/* 注册到 ~/.config
   上打字体补丁后重编的（与 9.5.1 Interop ABI 一致）。用 master 源码重编 Core 曾导致运行 10–60s
   随机 `status=4/ILL`/`11/SEGV`（native 内存被写坏），已定位并修复；重编 Core 必须用 9.5.1 源码。
 - `lvglsharp-demo.service` 设 `DOTNET_TieredCompilation=0`（ReadyToRun 应用，减少启动期后台 JIT 负担）。
-- 实测：`bitbake lvglsharp-demo` 成功；板端 `dpkg -l` 为 `ii 1.0-r0.8`；重启后 service active/enabled，
-  抓屏 800×480 正常（时钟/中英文/按钮），连续重启无崩溃，稳态 CPU 约 10–15%。
+- 实测（最终 V10 构建）：`build-container`（MACHINE `mp13xsip-v10-adc`）中 `bitbake lvglsharp-demo` 成功产出
+  `lvglsharp-demo_1.0-r0.0_armhf.deb`；`bitbake -e shuhe-test-image-core` 的 `IMAGE_INSTALL` 已包含
+  `lvglsharp-demo`；板端 `dpkg -l` 为 `ii 1.0-r0.0`，service active/enabled，抓屏 800×480 正常，
+  重启自启/无崩溃验证通过，稳态 CPU 约 10–15%。GK 未做上板验证。

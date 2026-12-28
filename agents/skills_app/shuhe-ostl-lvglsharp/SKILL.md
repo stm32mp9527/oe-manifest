@@ -53,10 +53,24 @@ description: |
 ## 1. 环境与路径（先发现，不要硬编码）
 
 - 工作区：`<ROOT>` = 含 `.repo/` 与 `layers/` 的目录，容器内通常是 `/home/ubuntu/work/shuhe`。
-- 构建目录：`<BUILD>` = `<ROOT>/build-openstlinuxweston-stm32mp13-disco-test`（或含 `conf/local.conf` 的构建目录）。
 - 容器：`ssh shuhe` → `docker exec -it ubuntu2404 bash -c 'su - ubuntu'`；构建在容器内 `ubuntu` 用户完成。
-- 板子：脚本默认 `BOARD_HOST=root@10.10.2.230`（当前实验室 MP13xSIP V10：root dropbear，800×480 16bpp，
-  `/dev/fb0` = stmdrmfb，`stride=1664`）。其它板子用 `BOARD_HOST=root@<ip>` 覆盖。
+- **板子/自建层/构建目录映射（重要，先确认再动手）**：
+  - 当前工作区的自建板级层是 **`<ROOT>/layers/meta-mp135` 一个多板层**（不是两块板各一个独立 layer 目录）：
+    一板一个 `conf/machine/<machine>.conf` + `recipes-bsp/board-dts/<machine>/`；
+    它不在 `oe-manifest` 的 `default.xml` 里（干净 `repo sync` 只有 meta-st/openembedded，
+    构建自研板镜像需要工作区已有 `layers/meta-mp135`）。
+  - `mp13xsip-v10`（MP13xSIP V10，800×480）：`MACHINE=mp13xsip-v10-adc`，
+    权威构建目录 **`<ROOT>/build-container`**（另有一个 Dec18 临时实验目录 `build-mp135-eth-20261218`，不要当正式目录）。
+  - `gk-mp135`（GK_MP135 V01，HDMI 1280×720）：`MACHINE=gk-mp135-v01-opteemin`，
+    当前共用构建目录 **`<ROOT>/build-openstlinuxweston-stm32mp13-disco-test`**（为省硬盘曾与 V10 的
+    `-test` 构建共用；`build-gk-mp135-v01` 只是早期不完整目录）。**不要用 `build-container` 做 GK**。
+  - 脚本通过 `BOARD_KIND` 选默认构建目录：`mp13xsip-v10`（默认）→ `build-container`；
+    `gk-mp135` → `build-openstlinuxweston-stm32mp13-disco-test`；并校验 `conf/local.conf` 的
+    `MACHINE`（不匹配直接报错，避免再次混用）。也可显式 `BUILD_DIR=... EXPECTED_MACHINE=...`。
+  - **本 skill 当前上板实测只做了 V10**；GK 尚未上板验证（GK 是 `gk-early-init`/HDMI/fastboot 流程，
+    不是 V10 的 `v10-early-init`/`v10-dashboard-stop`；上 GK 前要单独处理/验证显示接管）。
+- 板子：脚本默认（`BOARD_KIND=mp13xsip-v10`）`BOARD_HOST=root@10.10.2.230`：当前实验室 V10（root dropbear，
+  800×480 16bpp，`/dev/fb0` = stmdrmfb，`stride=1664`）。其它板/板子 IP 用 `BOARD_HOST=root@<ip>` 覆盖。
   - 该 V10 板原生地址是 `10.0.1.102/24`；实验网 10.10.2.0/24 上已在
     `/etc/systemd/network/81-wired-end1.network` 增加 `Address=10.10.2.230/24` 以便 PC 直连和重启后 ssh。
     新板/新环境请按实际 IP 设置 `BOARD_HOST`，不要假设 `.95`（该 IP 已有别的机器，冲突会时通时断）。
@@ -71,15 +85,18 @@ description: |
 ```bash
 cd <ROOT>/.repo/manifests/agents/skills_app/shuhe-ostl-lvglsharp/templates/scripts
 
-# 构建机（容器）内：
+# 构建机（容器）内（默认 BOARD_KIND=mp13xsip-v10 → build-container）：
 ./bootstrap-dotnet.sh      # 安装/检查 .NET 10 SDK 到 ~/.dotnet
-./install-layer.sh         # 复制 templates/meta-lvglsharp -> <ROOT>/layers/meta-lvglsharp 并 add-layer
+./install-layer.sh         # 复制 templates/meta-lvglsharp -> <ROOT>/layers/meta-lvglsharp 并 add-layer（自动备份 bblayers）
 ./build.sh                 # bitbake lvglsharp-demo（加 --image 同时 bitbake shuhe-test-image-core）
 
 # 能访问板子的机器：
 ./deploy.sh [deb路径]      # 选最新 .deb；md5 校验上传到 /root；dpkg -i --force-depends；enable+restart
 ./verify.sh [--reboot]     # 检查 service/进程/字体/journal/fb；--reboot 自动重启并等板子回来验证自启
 ./capture.sh /tmp/fb.png   # 从板子 dd /dev/fb0（按真实 stride/16bpp RGB565）转 PNG 目视验证
+
+# 将来 GK 板（未上板验证，需另行确认 gk-early-init/HDMI 接管）：
+# BOARD_KIND=gk-mp135 BOARD_HOST=root@<gk-ip> ./install-layer.sh && ./build.sh
 ```
 
 说明：

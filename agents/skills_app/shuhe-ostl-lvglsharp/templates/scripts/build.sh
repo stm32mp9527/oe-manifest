@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/env.sh"
+check_machine
 WANT_IMAGE=0
 [ "${1:-}" = "--image" ] && WANT_IMAGE=1
 cd "$YOCTO_ROOT"
