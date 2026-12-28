@@ -5,6 +5,8 @@ This project is the repo manifest of OpenSTLinux release.
 See the wiki user guide for more information: https://wiki.st.com/stm32mpu/wiki/STM32MPU_Distribution_Package
 
 ## Agent skills
+> 给完全新手同事/AI 智能体的一键复现说明（可直接把这份 .md 交给智能体执行）：[`REPRODUCE_V10_LVGLSHARP.md`](REPRODUCE_V10_LVGLSHARP.md)
+
 
 All AI skills are centralized under [`agents/`](agents/README.md) (install with
 `sh .repo/manifests/agents/setup.sh`). See [`Howto_cn.md`](Howto_cn.md) for the
@@ -18,7 +20,7 @@ repo sync -j8
 sh .repo/manifests/agents/setup.sh
 cd .repo/manifests/agents/skills_app/shuhe-ostl-lvglsharp/templates/scripts
 ./install-layer.sh    # 自动从 skill 模板安装 layers/meta-mp135 + meta-lvglsharp，创建 build-container
-./build.sh            # 可选复用缓存：export YOCTO_DL_DIR=... YOCTO_SSTATE_DIR=...
+./build.sh            # 只能复用 downloads：export YOCTO_DL_DIR=<已有 downloads 目录>
 # 在能 ssh 到板子的机器上：./deploy.sh /path/to/lvglsharp-demo_*.deb && ./verify.sh --reboot && ./capture.sh
 ```
 

@@ -21,7 +21,7 @@ repo init -u https://github.com/stm32mp9527/oe-manifest.git -b shuhe-dev -m defa
 repo sync -j8
 sh .repo/manifests/agents/setup.sh
 cd .repo/manifests/agents/skills_app/shuhe-ostl-lvglsharp/templates/scripts
-# 可选复用 lab 缓存：export YOCTO_DL_DIR=... YOCTO_SSTATE_DIR=...
+# 唯一允许复用 downloads：export YOCTO_DL_DIR=<已有 downloads 目录>
 ./install-layer.sh   # 自动复制 templates/meta-mp135 和 meta-lvglsharp，创建/补齐 build-container
 ./build.sh           # bitbake lvglsharp-demo（V10: MACHINE=mp13xsip-v10-adc）
 # 在能 ssh 板子的机器上（本 lab 是本地 PC，容器/远端不能直连 10.10.2.230）：

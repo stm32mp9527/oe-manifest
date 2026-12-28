@@ -75,8 +75,9 @@ description: |
     `gk-mp135` → `build-openstlinuxweston-stm32mp13-disco-test`；并校验 `conf/local.conf` 的
     `MACHINE`（不匹配直接报错，避免再次混用）。也可显式 `BUILD_DIR=... EXPECTED_MACHINE=...`。
   - 干净 clone 上首次 `install-layer.sh` 会自动创建 `build-container`（`MACHINE=mp13xsip-v10-adc`）；
-    `YOCTO_DL_DIR`/`YOCTO_SSTATE_DIR` 可指向已有下载/sstate 缓存（不设则用 build 目录下默认路径，
-    首次构建需联网拉源码和编译依赖）。
+    只允许通过 `YOCTO_DL_DIR` 复用已有的 `downloads` 下载缓存（不设则下载到新 build 目录）；
+    **不允许复用其他 build 的 `sstate-cache` / `tmp-glibc` / layer 拷贝**，新 build 必须自己在
+    `<build>/sstate-cache` 里从源码编译（学习/复现要求；首次构建需联网或共享 downloads）。
   - **本 skill 当前上板实测只做了 V10**；GK 尚未上板验证（GK 是 `gk-early-init`/HDMI/fastboot 流程，
     不是 V10 的 `v10-early-init`/`v10-dashboard-stop`；上 GK 前要单独处理/验证显示接管）。
 - 板子：脚本默认（`BOARD_KIND=mp13xsip-v10`）`BOARD_HOST=root@10.10.2.230`：当前实验室 V10（root dropbear，
@@ -98,9 +99,8 @@ repo init -u https://github.com/stm32mp9527/oe-manifest.git -b shuhe-dev -m defa
 repo sync -j8
 sh .repo/manifests/agents/setup.sh
 cd .repo/manifests/agents/skills_app/shuhe-ostl-lvglsharp/templates/scripts
-# 可选：复用已有缓存；不设则首次 bitbake 自行下载/编译
-export YOCTO_DL_DIR=<已有 downloads 目录>    # 可选
-export YOCTO_SSTATE_DIR=<已有 sstate-cache>  # 可选
+# 唯一允许复用的是 downloads（下载缓存）；sstate-cache/编译产物必须新 build 自己生成
+export YOCTO_DL_DIR=<已有 downloads 目录>    # 可选；不设则自行下载
 ```
 
 ```bash

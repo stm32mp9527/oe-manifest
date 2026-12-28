@@ -29,12 +29,11 @@ if [ ! -f "$BUILD_DIR/conf/local.conf" ]; then
     exit 1
   fi
   DL="${YOCTO_DL_DIR:-$BUILD_DIR/downloads}"
-  SSTATE="${YOCTO_SSTATE_DIR:-$BUILD_DIR/sstate-cache}"
   mkdir -p "$BUILD_DIR/conf"
-  sed -e "s|@YOCTO_DL_DIR@|$DL|g" -e "s|@YOCTO_SSTATE_DIR@|$SSTATE|g" "$TPL/local.conf" > "$BUILD_DIR/conf/local.conf"
+  sed -e "s|@YOCTO_DL_DIR@|$DL|g" "$TPL/local.conf" > "$BUILD_DIR/conf/local.conf"
   cp "$TPL/bblayers.conf" "$BUILD_DIR/conf/bblayers.conf"
   [ -f "$TPL/templateconf.cfg" ] && cp "$TPL/templateconf.cfg" "$BUILD_DIR/conf/templateconf.cfg"
-  echo "[ok] created $BOARD_KIND build dir $BUILD_DIR (DL_DIR=$DL SSTATE_DIR=$SSTATE)"
+  echo "[ok] created $BOARD_KIND build dir $BUILD_DIR (DL_DIR=$DL; SSTATE_DIR defaults to $BUILD_DIR/sstate-cache, fresh build)"
 fi
 
 # 3) Materialize the LVGLSharp layer.

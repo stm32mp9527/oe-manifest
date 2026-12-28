@@ -1,4 +1,6 @@
 # Agent Skills — 全部技能集中目录
+> 需要从干净 clone 完整复现 V10 LVGLSharp 演示时，直接把 [`../REPRODUCE_V10_LVGLSHARP.md`](../REPRODUCE_V10_LVGLSHARP.md) 交给 AI 智能体执行。
+
 
 本目录是 `oe-manifest` 仓库（分支 `shuhe-dev`）的 **唯一技能中心**：
 所有 skill 的手册、模板、脚本都以真实文件存放在 `agents/` 下，不再在仓库根目录保留
@@ -47,6 +49,7 @@ cd .repo/manifests/agents/skills_app/shuhe-ostl-lvglsharp/templates/scripts
 ./install-layer.sh          # 默认 V10：layers/meta-mp135 + layers/meta-lvglsharp + build-container
 # GK（暂未上板验证）：BOARD_KIND=gk-mp135 ./install-layer.sh
 ./build.sh                  # bitbake lvglsharp-demo -> build-container/tmp-glibc/deploy/deb/.../*.deb
+# 仅允许复用 downloads 缓存：export YOCTO_DL_DIR=<已有 downloads 目录>；sstate/tmp 不能复用别人的
 ```
 
 之后 `layers/meta-mp135/conf/machine/` 里就能看到 `mp13xsip-v10-adc` / `gk-mp135-v01-opteemin`；

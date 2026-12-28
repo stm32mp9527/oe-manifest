@@ -9,7 +9,7 @@
 #   - gk-mp135     : MACHINE=gk-mp135-v01-opteemin, build dir=<ROOT>/build-openstlinuxweston-stm32mp13-disco-test
 #
 # Overrides: BOARD_KIND=mp13xsip-v10|gk-mp135|generic, BUILD_DIR, EXPECTED_MACHINE,
-#            YOCTO_ROOT, DOTNET_ROOT, BOARD_HOST, YOCTO_DL_DIR, YOCTO_SSTATE_DIR
+#            YOCTO_ROOT, DOTNET_ROOT, BOARD_HOST, YOCTO_DL_DIR (only downloads may be shared)
 set -euo pipefail
 _SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 if [ -z "${YOCTO_ROOT:-}" ]; then

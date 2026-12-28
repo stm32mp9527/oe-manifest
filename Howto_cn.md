@@ -119,6 +119,8 @@ bitbake shuhe-test-image-core
 
 
 # Agent Skills（全部集中在 `agents/`）
+> 从干净 clone 完整复现 V10 LVGLSharp 演示的 AI 操作单：`REPRODUCE_V10_LVGLSHARP.md`（可直接把该文件交给智能体）。
+
 
 `repo sync` 后，所有 AI skills 位于 `.repo/manifests/agents/`（不再有根 `skill/`、`skill-app/`、`skill-mp2/`）：
 
