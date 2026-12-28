@@ -1,13 +1,13 @@
 ---
 name: shuhe-gk-mp135-fastboot
 description: |
-  GK MP135 V01 (opteemin) 快速启动 / 开机 Logo / HDMI / 串口板测 / U-Boot/TF-A/内核/rootfs 改动指引导引。
-  包含 ssh shuhe -> docker ubuntu2404 登录方式、真实工作区路径
-  /home/ubuntu/work/shuhe、manifest agents skills 目录、优先“直接改板子/直接改本机镜像”
-  的快速迭代流程、串口/网络/刷写偏移、bitbake 临时 MACHINE=opteemin 构建、FIP 重打包、
-  OP-TEE PLL4 Q=7 与 simpledrm 交接注意点。
+  GK MP135 V01 (opteemin) 快速启动 / 开机 Logo / HDMI / 串口板测 / U-Boot/TF-A/内核/rootfs 改动引导。
+  包含实验室构建机/容器登录方式（用 <BUILD_HOST>/<CONTAINER> 占位，按实际环境替换）、
+  工作区 <ROOT>、manifest agents skills 目录、优先“直接改板子/直接改本机镜像”
+  的快速迭代流程（仅限实验室 bring-up 排障，永久修改仍落 layer）、串口/网络/刷写偏移、
+  bitbake 临时 MACHINE=opteemin 构建、FIP 重打包、OP-TEE PLL4 Q=7 与 simpledrm 交接注意点。
   触发词: GK MP135, opteemin, 开机 Logo, HDMI, fastboot, 600ms, U-Boot, TF-A,
-  gk-mp135-v01-opteemin, shuhe, serial.log, /home/ubuntu/work/shuhe。
+  gk-mp135-v01-opteemin, serial.log, meta-mp135。
 ---
 
 # GK MP135（opteemin）快速启动 / Logo / 板测指引导引
@@ -19,20 +19,25 @@ description: |
    回读、DTB 检查、注入串口噪声/`^C` 等快速压力验证。
 2. **验证通过后立刻做完成包**：更新最终交付目录（镜像/FIP/DTB、README、`SHA256SUMS`、
    `tar.xz` 与 `.sha256`、最终报告），并做 `sha256sum -c` / `e2fsck -fn` 校验；不要只留临时文件。
-3. **服务器代码同步修改**：所有验证过的源码/层改动必须同步回服务器 `shuhe`
-   （`/home/ubuntu/work/shuhe/layers/meta-mp135` 以及实际构建用源码树/patch，skills 在
+3. **代码同步修改**：所有验证过的源码/层改动必须同步回构建机工作区
+   （`<ROOT>/layers/meta-mp135` 以及实际构建用源码树/patch，skills 在
    `.repo/manifests/agents/`）；不允许只改本机临时目录或只留包内二进制。
+   直接改板子/镜像只用于快速验证，验证通过后必须落成 layer recipe/patch（符合 Yocto 开发模式）。
 
 ## 0. 登录与路径（先看这里，别找错地方）
 
-- 本机控制端（chao）：串口 `/dev/ttyUSB0` 115200；picocom 日志 `/home/chao/serial.log`；
-  主机以太网 `enp8s0` 为 `10.10.2.7/24`。
-- 服务器 `shuhe` 上先进入 Docker 容器 `ubuntu2404` 的 `ubuntu` 用户：
-  - 交互：`ssh shuhe 'docker exec -it ubuntu2404 bash -c "su - ubuntu"'`
-  - 非交互：`ssh shuhe 'docker exec -i ubuntu2404 su - ubuntu -c "pwd"'`
-- 容器内真实工作区：`/home/ubuntu/work/shuhe`（对应宿主机 `/home/lanyang/work/shuhe`）。
+> 以下均为占位符，按你的电脑/实验室环境替换：`<BUILD_HOST>` 是构建机 SSH 别名或地址，
+> `<CONTAINER>` 是构建容器名，`<SERIAL_DEV>` 是 USB 串口设备，`<PC_IFACE>`/`<PC_IP>` 是
+> 控制端连接板子的网卡与地址，`<LOCAL_WORK_DIR>` 是控制端任意临时工作目录（相对路径也可）。
+
+- 本机控制端：串口 `<SERIAL_DEV>`（例如 `/dev/ttyUSB0`）115200；picocom 日志
+  `<LOCAL_WORK_DIR>/serial.log`；主机以太网 `<PC_IFACE>` 配 `<PC_IP>/24`。
+- 构建机 `<BUILD_HOST>` 上先进入 Docker 容器 `<CONTAINER>` 的用户 `ubuntu`：
+  - 交互：`ssh <BUILD_HOST> 'docker exec -it <CONTAINER> bash -c "su - ubuntu"'`
+  - 非交互：`ssh <BUILD_HOST> 'docker exec -i <CONTAINER> su - ubuntu -c "pwd"'`
+- 容器内真实工作区：`<ROOT>`（对应宿主机映射目录，以实际挂载为准）。
 - 导引 skills 目录（manifest repo）：
-  `/home/ubuntu/work/shuhe/.repo/manifests/agents/`
+  `<ROOT>/.repo/manifests/agents/`
   （执行 `sh .repo/manifests/agents/setup.sh` 可重建容器内/OpenCode 链接）。
 - 代码改动最终只落 `layers/meta-mp135`（GK 自建层）；不要改 V10 的 `build-container`。
   **调试时优先用最快路径**：能直接改板子文件就改板子、能直接改本机 ext4 镜像就改镜像；
@@ -40,10 +45,10 @@ description: |
 
 ## 1. 串口 / 板端 / 网络 / 刷写速查
 
-- picocom 会占用 `/dev/ttyUSB0`。不要 kill 它；用本机 Python 往 `/dev/ttyUSB0` 写命令，
-  读 `/home/chao/serial.log` 增量即可：
+- picocom 会占用 `<SERIAL_DEV>`。不要 kill 它；用本机 Python 往 `<SERIAL_DEV>` 写命令，
+  读 `<LOCAL_WORK_DIR>/serial.log` 增量即可：
   ```python
-  fd = os.open('/dev/ttyUSB0', os.O_WRONLY | os.O_NOCTTY)
+  fd = os.open('<SERIAL_DEV>', os.O_WRONLY | os.O_NOCTTY)
   os.write(fd, b'cmd\r\n'); os.close(fd)
   ```
 - 注意：`systemctl` 不加 `--no-pager` 可能进入 less 分页（串口会卡在 `~` 界面，发 `q`+Ctrl-C 退出）；
@@ -52,10 +57,11 @@ description: |
 - 板端配网并下载主机文件：
   ```sh
   ip link set end1 up; sleep 2
-  ip addr add 10.10.2.102/24 dev end1 2>/dev/null
-  wget -O /tmp/file http://10.10.2.7:8899/file
+  ip addr add <BOARD_IP>/24 dev end1 2>/dev/null
+  wget -O /tmp/file http://<PC_IP>:8899/file
   ```
-  主机起 HTTP：`python3 -m http.server 8899 --bind 10.10.2.7 --directory /tmp/opencode/http`
+  主机起 HTTP：`python3 -m http.server 8899 --bind <PC_IP> --directory <LOCAL_WORK_DIR>/http`
+  （`<BOARD_IP>`/`<PC_IP>` 按实际实验网替换；当前实验室曾用板 `10.10.2.102`、PC `10.10.2.7`）。
 - 板端刷写（当前 eMMC = `/dev/mmcblk0`，GPT：fip-a 绝对偏移 `0x180000`，bootfs `/dev/mmcblk0p6` 偏移 `0xA00000`，rootfs `/dev/mmcblk0p8`）：
   - FIP 到 fip-a：`dd if=/tmp/fip.bin of=/dev/mmcblk0 bs=4096 seek=384; sync`
   - FSBL 到两个 boot 分区：
@@ -114,13 +120,13 @@ description: |
 ## 3. 构建 / 重打包命令
 
 ### TF-A（FSBL）
-- 手工源树：`/home/ubuntu/work/shuhe/gk-bootlogo-20261127/tfa-release-src`
+- 手工源树：`<ROOT>/gk-bootlogo-20261127/tfa-release-src`
 - 工具链：`.../tmp-glibc/work/gk_mp135_v01_opteemin-ostl-linux-gnueabi/tf-a-stm32mp/v2.10.24-stm32mp-r3.1/recipe-sysroot-native/usr/share/gcc-arm-none-eabi/bin/arm-none-eabi-`
 - 命令：
   ```sh
   make -C $T -j$(nproc) PLAT=stm32mp1 ARCH=aarch32 ARM_ARCH_MAJOR=7 \
     CROSS_COMPILE=$TC STM32MP13=1 STM32MP_EMMC=1 AARCH32_SP=optee \
-    DTB_FILE_NAME=stm32mp135f-test.dtb BUILD_BASE=/tmp/tfa-logo-build all
+    DTB_FILE_NAME=stm32mp135f-test.dtb BUILD_BASE=<LOCAL_WORK_DIR>/tfa-logo-build all
   ```
   产物 `.../stm32mp1/release/tf-a-stm32mp135f-test.stm32`。
 - 层 patch：`layers/meta-mp135/recipes-bsp/trusted-firmware-a/files/0002-gk-bl2-hdmi-early.patch`，
@@ -139,16 +145,16 @@ description: |
   ```
   然后：
   ```sh
-  cd /home/ubuntu/work/shuhe
+  cd <ROOT>
   source layers/openembedded-core/oe-init-build-env build-openstlinuxweston-stm32mp13-disco-test
   bitbake u-boot-stm32mp
   ```
-  （结束用 trap/备份恢复 local.conf；参考 `/tmp/rebuild-uboot.sh`）
+  （结束用 trap/备份恢复 local.conf；临时构建脚本请按本文件命令自行生成，不随仓库分发）
 - 产物：`.../deploy/images/gk-mp135-v01-opteemin/u-boot/u-boot-nodtb-stm32mp13-default.bin`
   + `u-boot-stm32mp135f-gk-mp135-v01-default.dtb`。
-- FIP 重打包工具：`python3 /tmp/repack_fip_full.py <base.bin> <tee-header> <tee-pager> <u-boot-nodtb> <u-boot.dtb> <out.bin>`
+- FIP 重打包工具：`python3 <LOCAL_WORK_DIR>/repack_fip_full.py <base.bin> <tee-header> <tee-pager> <u-boot-nodtb> <u-boot.dtb> <out.bin>`（脚本为实验室本地工具，不在仓库中，按需自备/重写）
   - emmc 包 FIP 还要在后部携带 logo：`out.bin` 补零到 `0x180000`，追加 1,843,200 bytes
-    raw RGB565 logo（由 bootfs `/splash.bmp` 按 U-Boot 公式转换，当前 `/tmp/opencode/splash.rgb565`），
+    raw RGB565 logo（由 bootfs `/splash.bmp` 按 U-Boot 公式转换，当前 `<LOCAL_WORK_DIR>/splash.rgb565`），
     总大小 `0x342000`；写入 fip-a 分区起始。
   - programmer-usb FIP 保持纯 FIP，不带 logo 尾巴。
 - OP-TEE：`board-dts/gk-mp135-v01/optee.dts` 的 `pll4_cfg1` 必须
@@ -159,17 +165,17 @@ description: |
 ### Kernel
 - 源树：`.../workspace/sources/linux-stm32mp`（externalsrc；直接改这里 + layer patch）；
   layer `recipes-kernel/linux/linux-stm32mp_%.bbappend` + `files/0002-simpledrm-keep-bl2-logo.patch`。
-- 同样临时 `MACHINE=gk-mp135-v01-opteemin` 后 `bitbake linux-stm32mp`（参考 `/tmp/rebuild-kernel.sh`）。
+- 同样临时 `MACHINE=gk-mp135-v01-opteemin` 后 `bitbake linux-stm32mp`（按本文件命令操作，临时脚本不随仓库分发）。
 - 产物：`.../deploy/images/gk-mp135-v01-opteemin/kernel/uImage-grid...`（bootfs 内
   `/uImage -> uImage-6.6.129-ga6d3e9cd96b6-dirty`）。
 
 ### 交付包/报告
-- 包：`/home/chao/workspace/downloads/gk-mp135-v01-flash-20261216-logo-fastboot/`
+- 包：`<WORKSPACE>/downloads/gk-mp135-v01-flash-20261216-logo-fastboot/`
   - `fip/fip-...-opteemin-emmc.bin` = 纯 FIP+logo tail（3,416,064 bytes）；
   - `arm-trusted-firmware/tf-a-...-opteemin-emmc.stm32` = 新 FSBL；
   - `FlashLayout_emmc_gk-mp135-v01-logo-fastboot-20261216.tsv` 全量；
   - 只刷 fsbl+fip 用完整布局行、仅 fsbl1/fsbl2/fip-a 为 P 的 `fsbl-fip-only` TSV。
-- 报告：`/home/chao/workspace/disco/GK_MP135_*`；索引：`/home/chao/workspace/downloads/README-LATEST.md`；
+- 报告：`<WORKSPACE>/disco/GK_MP135_*`；索引：`<WORKSPACE>/downloads/README-LATEST.md`；
   更新 `SHA256SUMS` 与 tar.xz。
 
 ## 4. 验证清单（实测口径）
@@ -248,9 +254,9 @@ description: |
 - **fbcon Logo 与 `loglevel`**：不装 0003 patch 就必须 `loglevel=5`（`-J/--noclear`），会慢 ~80~140ms；
   装了 0003 可以 `loglevel=0` 保留 logo。
 - 最终交付包/日志哈希见：
-  `/home/chao/workspace/downloads/gk-mp135-v01-flash-20261216-logo-fastboot/README.md`、
-  `/home/chao/workspace/disco/GK_MP135_LOGO_FASTBOOT_FINAL_REPORT_20261216.md`、
-  `/home/chao/workspace/disco/gk-final-loglevel0-fbcon-20261217.log`。
+  `<WORKSPACE>/downloads/gk-mp135-v01-flash-20261216-logo-fastboot/README.md`、
+  `<WORKSPACE>/disco/GK_MP135_LOGO_FASTBOOT_FINAL_REPORT_20261216.md`、
+  `<WORKSPACE>/disco/gk-final-loglevel0-fbcon-20261217.log`。
 
 ### 6.4 最终 UI：开机 Logo → 7" 大屏风格仪表盘（2026-12-17 最终）
 - 用户最终要求：上电即显 Logo，启动完成直接看到仪表盘（类似 V10 7" 大屏 SDR UI），不要 tty1 登录/常驻背景；不影响 2.8s 启动基准。
@@ -331,7 +337,7 @@ description: |
   服务器 `layers/meta-mp135` 与 `workspace/sources/linux-stm32mp` 均已同步
   （ltdc.c/h md5 3e95ddb7… / 8d1e6213…）。手工增量编内核时必须带
   `LOCALVERSION=-ga6d3e9cd96b6-dirty` 保持模块 ABI 版本串一致，
-  命令示例：`make -C /tmp/v10-kernel-fast-src O=/tmp/v10-kernel-fast-build ARCH=arm
+  命令示例：`make -C <LOCAL_WORK_DIR>/v10-kernel-fast-src O=<LOCAL_WORK_DIR>/v10-kernel-fast-build ARCH=arm
   CROSS_COMPILE=arm-ostl-linux-gnueabi- LOCALVERSION=-ga6d3e9cd96b6-dirty
   LOADADDR=0xC2000040 LZ4=lz4c -j48 uImage`（否则 Image Name 变成 Linux-6.6.129）。
   最终包已更新 bootfs（uImage MD5 `702df151…`；7" DTB MD5 `daf9f35f…`，
@@ -359,6 +365,6 @@ description: |
   未采用 v2 的用户态 lcd-init DRM 主控、0x31/0x11 旧旋转/旧双时序、双口 DHCP
   （仍固定 10.0.0.101/10.0.1.102）、写 uboot-env 的 preboot LED。
   最终 rootfs sha `a72772b5…`，7in tar `38c5f085…`，5in tar `169609f7…`，
-  layer tar `e01c946e…`。板端 end0 直连 PC 实测 1000Mb/s Full（PC enp8s0
+  layer tar `e01c946e…`。板端 end0 直连 PC 实测 1000Mb/s Full（PC <PC_IFACE>
   也是 1000Mb/s Full、对端宣告 1000baseT/Full）；若 PC 无 IPv4 可用 IPv6
-  link-local 访问板子（end0 MAC 5a:d7:bd:74:04:6a -> fe80::58d7:bdff:fe74:46a%enp8s0）。
+  link-local 访问板子（end0 MAC 5a:d7:bd:74:04:6a -> fe80::58d7:bdff:fe74:46a%<PC_IFACE>）。

@@ -21,7 +21,7 @@ sh .repo/manifests/agents/setup.sh
 cd .repo/manifests/agents/skills_app/shuhe-ostl-lvglsharp/templates/scripts
 ./install-layer.sh    # 自动从 skill 模板安装 layers/meta-mp135 + meta-lvglsharp，创建 build-container
 ./build.sh            # 只能复用 downloads：export YOCTO_DL_DIR=<已有 downloads 目录>
-# 在能 ssh 到板子的机器上：./deploy.sh /path/to/lvglsharp-demo_*.deb && ./verify.sh --reboot && ./capture.sh
+# 在能 ssh 到板子的机器上：./deploy.sh <deb路径> && ./verify.sh --reboot && ./capture.sh
 ```
 
 标准 `meta-st` 只有 `stm32mp13-disco-dk`/`stm32mp13-disco-test`/`stm32mp13-disco`/`stm32mp1`/`stm32mp1-efi`，

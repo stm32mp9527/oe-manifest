@@ -2427,7 +2427,7 @@
 				pinctrl-0 = <0x36>;
 				pinctrl-1 = <0x37>;
 				pinctrl-names = "default", "sleep";
-				/* 参照工程（/mnt/d/work/openst，PHY 已调通）用的是 "rgmii-rxid"。
+				/* 参照工程（PHY 已调通）用的是 "rgmii-rxid"。
 				 * 用 "rgmii-txid" 时 ST 的内核 glue 不会置 enable_eth_ck，
 				 * 于是 eth-ck 从未使能（clk_summary 里是 N）-> MAC 无参考时钟 ->
 				 * "Failed to reset the dma"（U-Boot 侧同样症状 EQOS_DMA_MODE_SWR stuck）。*/

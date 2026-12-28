@@ -1,26 +1,26 @@
 # Agent Skills — 全部技能集中目录
-> 需要从干净 clone 完整复现 V10 LVGLSharp 演示时，直接把 [`../REPRODUCE_V10_LVGLSHARP.md`](../REPRODUCE_V10_LVGLSHARP.md) 交给 AI 智能体执行。
 
+> 需要从干净 clone 完整复现 V10 LVGLSharp 演示时，直接把
+> [`../REPRODUCE_V10_LVGLSHARP.md`](../REPRODUCE_V10_LVGLSHARP.md) 交给 AI 智能体执行。
 
 本目录是 `oe-manifest` 仓库（分支 `shuhe-dev`）的 **唯一技能中心**：
-所有 skill 的手册、模板、脚本都以真实文件存放在 `agents/` 下，不再在仓库根目录保留
-`skill/`、`skill-app/`、`skill-mp2/` 目录或软链接。`repo init` / `repo sync` 后直接可用。
+所有 skill 的手册、模板、脚本都以真实文件存放在 `agents/` 下，随 `repo init` / `repo sync`
+分发，所有路径均相对于工作区根目录，不依赖任何个人目录。
 
-| 分类 | Skill | 入口 |
+| 分类 | Skill | 入口（相对仓库根目录） |
 |---|---|---|
-| Core OpenSTLinux / MP13 部署/构建/板卡适配 | shuhe-ostl-deploy | `skills_core/shuhe-ostl-deploy/` |
-| 全新工作区全量编译 (`-test`) | shuhe-ostl-build | `skills_core/shuhe-ostl-build/` |
-| GK MP135 fastboot/Logo/板测 | shuhe-gk-mp135-fastboot | `skills_core/shuhe-gk-mp135-fastboot/` |
-| 上层应用（任意领域） | shuhe-ostl-app | `skills_app/shuhe-ostl-app/` |
-| **LVGLSharp .NET 图形程序 + 开机自启** | **shuhe-ostl-lvglsharp** | `skills_app/shuhe-ostl-lvglsharp/` |
-| STM32MP2 | shuhe-ostl-mp2 | `skills_mp2/shuhe-ostl-mp2/` |
+| Core OpenSTLinux / MP13 部署/板卡适配 | shuhe-ostl-deploy | `.repo/manifests/agents/skills_core/shuhe-ostl-deploy/` |
+| GK MP135 fastboot/Logo/板测（实验室记录） | shuhe-gk-mp135-fastboot | `.repo/manifests/agents/skills_core/shuhe-gk-mp135-fastboot/` |
+| 上层应用（任意领域） | shuhe-ostl-app | `.repo/manifests/agents/skills_app/shuhe-ostl-app/` |
+| **LVGLSharp .NET 图形程序 + 开机自启** | **shuhe-ostl-lvglsharp** | `.repo/manifests/agents/skills_app/shuhe-ostl-lvglsharp/` |
+| STM32MP2 | shuhe-ostl-mp2 | `.repo/manifests/agents/skills_mp2/shuhe-ostl-mp2/` |
 
 结构约定：
 - 每个 skill 目录包含 `SKILL.md`（AI 必读入口）与 `README.md`（人类说明）；
 - 需要模板/示例的 skill 将 `templates/` 一并放在自己的目录内（如
   `skills_app/shuhe-ostl-lvglsharp/templates/meta-lvglsharp/`），随仓库分发，不依赖外部层文档；
 - 新增 skill：在 `skills_core|skills_app|skills_mp2/` 下建目录并放 `SKILL.md`，
-  再运行 `sh .repo/manifests/agents/setup.sh` 即自动注册到 OpenCode 全局 skills。
+  再运行 `sh .repo/manifests/agents/setup.sh` 即自动注册。
 
 首次/同步后安装（幂等）：
 
@@ -28,14 +28,16 @@
 sh .repo/manifests/agents/setup.sh
 ```
 
-`setup.sh` 会扫描 `agents/skills_*/*/` 并为每个 skill 在 `~/.config/opencode/skills/<name>`
-建立软链接（旧的非软链接目录自动备份到 `~/.config/opencode/skill-backups/`）。
+`setup.sh` 会扫描 `agents/skills_*/*/`，并在 `~/.config/opencode/skills/`、
+`~/.claude/skills/`、`~/.openclaw/skills/` 下为每个 skill 建立软链接
+（已存在的非软链接目录自动备份到同级 `skill-backups/`）。
+可用 `SKILL_TARGET_DIRS="<dir1> <dir2>"` 自定义注册目录。
 
 ## 板型配置在哪里？（重要，别找错）
 
 干净 `repo sync` 后 `layers/meta-st` 里只有 5 个标准 ST machine：
 `stm32mp13-disco-dk`、`stm32mp13-disco-test`、`stm32mp13-disco`、`stm32mp1`、`stm32mp1-efi`。
-**它们都不是我们的 MP13xSIP V10 / GK_MP135 V01**（`-dk` / `-test` 是历史/标准配置，保留但不再用于自研板）。
+**它们都不是我们的 MP13xSIP V10 / GK_MP135 V01**（`-dk` / `-test` 是标准配置，保留但不再用于自研板）。
 我们的机器在自建层 `meta-mp135` 里，随本仓库的 LVGLSharp skill 模板分发：
 
 - `.repo/manifests/agents/skills_app/shuhe-ostl-lvglsharp/templates/meta-mp135/conf/machine/`
@@ -56,4 +58,3 @@ cd .repo/manifests/agents/skills_app/shuhe-ostl-lvglsharp/templates/scripts
 `build-container/conf/local.conf` 的 `MACHINE = "mp13xsip-v10-adc"`。
 （`meta-mp135` 不在 `default.xml` 里，所以不做 `install-layer.sh` 直接看 `layers/` 会看不到我们的 machine，
 只能看到标准 5 个；这是之前同事复现不出来的原因。）
-

@@ -17,11 +17,11 @@
   build-openstlinuxweston-stm32mp13-disco-test；SSTATE_DIR 固定用新 build 目录自己的 sstate-cache，不复用其他构建）。
 - `scripts/`：一键构建部署脚本
   - `bootstrap-dotnet.sh` / `install-layer.sh` / `build.sh [--image]` / `deploy.sh` / `verify.sh [--reboot]` /
-    `capture.sh` / `subset-font.sh` / `run-all.sh`
+    `capture.sh [png]` / `subset-font.sh` / `run-all.sh [build|all]`
 
 环境变量：
 ```sh
-export YOCTO_ROOT=/home/ubuntu/work/shuhe   # 可选，默认自动发现
+export YOCTO_ROOT=<ROOT>   # 可选，默认自动发现
 export BOARD_KIND=mp13xsip-v10              # 默认 V10 -> build-container；gk-mp135 -> build-openstlinux...
 export BUILD_DIR=...                        # 可选，显式覆盖；脚本会校验 MACHINE
 export EXPECTED_MACHINE=mp13xsip-v10-adc    # 可选，默认随 BOARD_KIND；不匹配会报错

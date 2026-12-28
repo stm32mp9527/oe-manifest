@@ -16,12 +16,12 @@
 | `gk-mp135-v01` | GK_MP135 V01：LQFP140 核心板、2× YT8521SH、HDMI SII9022、+5V | 骨架，待补 DTS |
 | `ncuc-mp135-v10` | NCUC_MP135 V10：LQFP140 TBOX、2× YT8521SH、HDMI、+24V、RJ45/SFP | 骨架，待补 DTS |
 
-> 硬件依据在 `docs/mp13/`：`MP13xSIP_V10.pdf`、`GK_MP135_V01.pdf`、`NCUC_MP135_V10.pdf`。
+> 硬件依据请向项目负责人索取对应 PDF 原理图/引脚表（不随本仓库分发）。
 
 ## 新增一块板（以后都走这个流程）
 
 ```bash
-cd /home/lanyang/work/shuhe/layers/meta-mp135
+cd <ROOT>/layers/meta-mp135
 
 # 1) 以一块已调通的板为起点，生成新 machine + 板目录
 tools/new-board.sh ncuc-mp135-v10 --from mp13xsip-v10 --desc "NCUC TBOX V10"
@@ -92,7 +92,9 @@ meta-mp135/
    - OP-TEE 的 DK 文件名只是 ST 构建机制要求，`work-shared` 按 machine 隔离。
 
 4. **构建**：`tools/build-board.sh <machine>` 会临时把 `local.conf` 的 `MACHINE`
-   改成目标板，编译结束后用 trap 自动恢复；多板共用 sstate。
+   改成目标板，编译结束后用 trap 自动恢复；默认 V10 用 `build-container`，GK 用
+   `build-openstlinuxweston-stm32mp13-disco-test`，也可用 `BUILD_DIR=...` 显式指定。
+   跨 build 只允许复用 `downloads`，不要复用 sstate/tmp。
    （不能用 `bitbake -R`：machine conf 在 `-R` 之前就按 local.conf 选好了，
    会出现“MACHINE 显示新板、配置还是旧板”的假切换。）
 
@@ -127,18 +129,10 @@ OP-TEE 的 devtool workspace 源码树是所有 machine 共用的；自研板构
 
 ## 回滚
 
-安装前的完整备份：
-
-```
-/home/lanyang/work/shuhe/backup-pre-multiboard-20261111/
-```
-
-回滚：
-
 ```bash
-cd /home/lanyang/work/shuhe/layers/meta-mp135
-tools/rollback.sh
+cd <ROOT>/layers/meta-mp135
+tools/rollback.sh [备份目录]
 ```
 
-回滚会恢复 meta-st 的两个 machine conf 和 build/conf 的 local/bblayers；
-`meta-mp135` 目录保留现场，确认不需要后可手动删除。
+默认备份目录 `<ROOT>/backup-pre-multiboard-20261111/`；也可用 `SHUHE_ROOT`/`BUILD_DIR`
+指定工作区与构建目录。回滚后 `meta-mp135` 目录保留现场，确认不需要后可手动删除。

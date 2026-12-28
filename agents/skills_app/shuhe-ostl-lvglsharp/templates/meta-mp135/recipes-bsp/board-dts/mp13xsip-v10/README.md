@@ -78,11 +78,11 @@ VCO = 1000MHz；`divmn=<2 124>`。**不要**再把 Q 改成 59（那是只跑 ET
 - ADC2 在 OP-TEE 中是 **secure**（`DECPROT(ADC2, S_RW)` + `CLK_ADC2_CKPER`），
   Linux 没有 `adc2/adc2_k` 时钟节点，不能直接用；要用 ADC2 必须改 OP-TEE 并重刷。
 - 实测 ADC1_K = 45.692308 MHz → 最高 **3.046 MS/s**（5 MS/s 需要 75 MHz，得改安全侧时钟）。
-- 驱动/工具/报告：`/home/chao/workspace/adc-mp135`（备份包含 patch、DTB、.ko、工具和日志）。
+- 驱动/工具/报告：`<WORKSPACE>/adc-mp135`（备份包含 patch、DTB、.ko、工具和日志）。
 
 ## 构建
 
 ```bash
-cd /home/lanyang/work/shuhe/layers/meta-mp135
+cd <ROOT>/layers/meta-mp135
 tools/build-board.sh mp13xsip-v10
 ```

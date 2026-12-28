@@ -1,21 +1,18 @@
 #!/bin/sh
 # Register every skill under agents/skills_*/* into the user's agent skill directory.
 # Idempotent; safe to run after every repo sync.
+# Optional: SKILL_TARGET_DIRS="/path/a /path/b" to override target directories.
 set -eu
 HERE=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)   # .repo/manifests/agents
 AGENTS="$HERE"
 
-# Ensure per-skill directories exist (real files live inside agents/).
-mkdir -p "$AGENTS/skills_core/shuhe-ostl-deploy" \
-         "$AGENTS/skills_core/shuhe-ostl-build" \
-         "$AGENTS/skills_core/shuhe-gk-mp135-fastboot" \
-         "$AGENTS/skills_app/shuhe-ostl-app" \
-         "$AGENTS/skills_app/shuhe-ostl-lvglsharp" \
-         "$AGENTS/skills_mp2/shuhe-ostl-mp2"
+if [ -n "${SKILL_TARGET_DIRS:-}" ]; then
+  TARGET_DIRS="$SKILL_TARGET_DIRS"
+else
+  TARGET_DIRS="$HOME/.config/opencode/skills $HOME/.claude/skills $HOME/.openclaw/skills"
+fi
 
-# Global agent discovery (one symlink per skill directory).
-for S in "$HOME/.config/opencode/skills" "$HOME/.claude/skills"; do
-  [ -d "$(dirname "$S")" ] || continue
+for S in $TARGET_DIRS; do
   mkdir -p "$S"
   B="$(dirname "$S")/skill-backups"
   mkdir -p "$B"
@@ -27,6 +24,6 @@ for S in "$HOME/.config/opencode/skills" "$HOME/.claude/skills"; do
     fi
     ln -sfn "$d" "$S/$name"
   done
+  echo "[ok] skills registered in $S"
 done
-
 echo "skills registered from $AGENTS"

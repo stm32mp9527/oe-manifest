@@ -42,12 +42,12 @@ bitbake <image>
 ```bash
 ARCH=<arch>   # MP1: cortexa7t2hf-neon-vfpv4；MP2: cortexa35；以实际目录为准
 DEB=$(ls -t <BUILD>/tmp-glibc/deploy/deb/"$ARCH"/<app-name>_*.deb | head -1)
-rm -rf /tmp/app-root && mkdir -p /tmp/app-root
-dpkg-deb -x "$DEB" /tmp/app-root
+APP_ROOT="$(mktemp -d)"
+dpkg-deb -x "$DEB" "$APP_ROOT"
 
 # 显示 app 还有 customer-display.sh，用 * 一起拷；网络 app 只有一个二进制
-scp /tmp/app-root/usr/bin/<app-name>* root@<board-ip>:/usr/bin/
-scp /tmp/app-root/usr/lib/systemd/system/<app-name>.service root@<board-ip>:/etc/systemd/system/
+scp "$APP_ROOT"/usr/bin/<app-name>* root@<board-ip>:/usr/bin/
+scp "$APP_ROOT"/usr/lib/systemd/system/<app-name>.service root@<board-ip>:/etc/systemd/system/
 ssh root@<board-ip> 'systemctl daemon-reload && systemctl enable --now <app-name>'
 ssh root@<board-ip> 'systemctl status <app-name>'
 ```

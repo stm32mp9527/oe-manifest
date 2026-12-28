@@ -116,12 +116,12 @@ VCO = 1000MHz；`divmn=<2 124>`。**不要**再把 Q 改成 59（那是只跑 ET
   Linux 没有 `adc2/adc2_k` 时钟节点，不能直接用；要用 ADC2 必须改 OP-TEE 并重刷。
 - PLL4R = 75 MHz（VCO900，`divmn=<3 149>`、`div_pqr=<8 26 11>`），
   ADC1_K=75 MHz、15 cycles → **5.0 MS/s**。
-- 驱动/工具/报告：`/home/chao/workspace/adc-mp135`（备份包含 patch、DTB、.ko、工具和日志）。
+- 驱动/工具/报告：`<WORKSPACE>/adc-mp135`（备份包含 patch、DTB、.ko、工具和日志）。
 
 ## 构建
 
 ```bash
-cd /home/lanyang/work/shuhe/layers/meta-mp135
+cd <ROOT>/layers/meta-mp135
 tools/build-board.sh mp13xsip-v10
 ```
 

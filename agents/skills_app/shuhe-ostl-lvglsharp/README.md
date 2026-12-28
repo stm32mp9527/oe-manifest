@@ -13,7 +13,7 @@ STM32MP13（OpenSTLinux scarthgap）添加 **.NET 10 + LVGLSharp 图形程序 + 
   - `verify.sh [--reboot]` 检查 service/进程/字体/日志/fb；`--reboot` 验证重启自启
   - `capture.sh [png]` 通过 ssh 读取 `/dev/fb0`（按真实 stride/RGB565）转 PNG
   - `subset-font.sh` 从 `fonts-src/NotoSansSC-Regular.otf` 按源码字符生成 46KB 子集字体
-  - `run-all.sh` bootstrap → install → build → deploy → verify --reboot
+  - `run-all.sh [build|all]` 默认只做 bootstrap → install → build；`all` 再加上 deploy → verify --reboot
 
 从 git clone 复现（干净工作区）：
 ```bash
@@ -27,7 +27,7 @@ cd .repo/manifests/agents/skills_app/shuhe-ostl-lvglsharp/templates/scripts
 # 在能 ssh 板子的机器上（本 lab 是本地 PC，容器/远端不能直连 10.10.2.230）：
 ./deploy.sh          # 把 build-container 的 deb 传到 board 并 enable/restart
 ./verify.sh --reboot
-./capture.sh /tmp/fb.png
+./capture.sh ./fb0.png
 ```
 说明：干净 `oe-manifest` clone 默认只有 5 个标准 ST machine（`stm32mp13-disco-dk` / `stm32mp13-disco-test` /
 `stm32mp13-disco` / `stm32mp1` / `stm32mp1-efi`），都不对应我们的 V10/GK；本 skill 的

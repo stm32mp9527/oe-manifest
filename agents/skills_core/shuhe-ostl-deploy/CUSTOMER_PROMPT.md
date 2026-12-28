@@ -13,21 +13,25 @@
 | 改底层/驱动/dts/内存/uboot/分区/重编镜像，**MP1** | `shuhe-ostl-deploy` |
 | 新板建层 / PHY/LCD 微调 / 烧录包检查，**MP1** | `shuhe-ostl-deploy` + `MULTIBOARD_MAP.md` |
 | 改底层/驱动/dts/内存/uboot/分区/重编镜像，**MP2 / 257F-DK** | `shuhe-ostl-mp2` |
-| 不确定 | 先问客户：板子是 MP1 还是 MP2？是只写 app，还是要改底层/重烧镜像？ |
+| STM32MP13 加 **.NET 10 + LVGLSharp** 全屏图形程序（直写 `/dev/fb0`）+ 开机自启 | `shuhe-ostl-lvglsharp`（含完整 layer/离线 NuGet/systemd/部署脚本） |
+| 不确定 | 先问客户：板子是 MP13 还是 MP2？是只写 app，还是要改底层/重烧镜像？ |
 
 对应手册（先找到 `<ROOT>`）：
 
 ```text
 纯 app:
-  <ROOT>/layers/meta-st/meta-st-openstlinux/docs/shuhe-skill-app/SKILL.md
-  <ROOT>/layers/meta-st/meta-st-openstlinux/docs/shuhe-skill-app/APP_MAP.md
+  <ROOT>/.repo/manifests/agents/skills_app/shuhe-ostl-app/SKILL.md
+  <ROOT>/.repo/manifests/agents/skills_app/shuhe-ostl-app/APP_MAP.md
 
 MP1 BSP:
-  <ROOT>/layers/meta-st/meta-st-stm32mp/docs/shuhe-skill/SKILL.md
-  <ROOT>/layers/meta-st/meta-st-stm32mp/docs/shuhe-skill/MULTIBOARD_MAP.md
+  <ROOT>/.repo/manifests/agents/skills_core/shuhe-ostl-deploy/SKILL.md
+  <ROOT>/.repo/manifests/agents/skills_core/shuhe-ostl-deploy/MULTIBOARD_MAP.md
 
 MP2 BSP:
-  <ROOT>/layers/meta-st/meta-st-stm32mp/docs/shuhe-skill-mp2/SKILL.md
+  <ROOT>/.repo/manifests/agents/skills_mp2/shuhe-ostl-mp2/SKILL.md
+
+LVGLSharp .NET 图形程序 + 开机自启（STM32MP13）:
+  <ROOT>/.repo/manifests/agents/skills_app/shuhe-ostl-lvglsharp/SKILL.md
 ```
 
 `<ROOT>` 是包含 `.repo/` 或 `layers/meta-st/meta-st-stm32mp` 的目录。
@@ -41,7 +45,7 @@ repo init -u https://github.com/stm32mp9527/oe-manifest.git -b shuhe-dev -m defa
 repo sync -j8
 ```
 
-sync 完再读对应 skill。
+sync 完执行 `sh .repo/manifests/agents/setup.sh` 注册 skills，再读对应 skill。
 
 ---
 
@@ -80,10 +84,11 @@ sync 完再读对应 skill。
 
 ## BSP 客户
 
-- MP1：读 `docs/shuhe-skill/SKILL.md`，按它的铁律/环境/构建/烧录流程。
+- MP1：读 `<ROOT>/.repo/manifests/agents/skills_core/shuhe-ostl-deploy/SKILL.md`，按它的铁律/环境/构建/烧录流程。
 - **新板建层 / PHY/LCD 微调 / 烧录包检查（MP1）**：先读
-  `docs/shuhe-skill/MULTIBOARD_MAP.md`（`meta-mp135` 多板层，2026-11 起首选）。
-- MP2：读 `docs/shuhe-skill-mp2/SKILL.md`，按 257F-DK 的 boot switch、flashlayout、
+  `<ROOT>/.repo/manifests/agents/skills_core/shuhe-ostl-deploy/MULTIBOARD_MAP.md`
+  （`meta-mp135` 多板层；干净 clone 先运行 LVGLSharp skill 的 `install-layer.sh` 落地该层）。
+- MP2：读 `<ROOT>/.repo/manifests/agents/skills_mp2/shuhe-ostl-mp2/SKILL.md`，按 257F-DK 的 boot switch、flashlayout、
   external-dt、RIF 等章节。
 - 不要用 app skill 改 dts/驱动/分区；也不要让 app 客户看到 BSP 的 Yocto 细节。
 
@@ -101,8 +106,8 @@ sync 完再读对应 skill。
 - **烧录前必须验包**：TSV 引用的每个文件都要存在且非空；
   `arm-trusted-firmware/`、`fip/`、`optee/`、`kernel/` 空目录 = 构建失败，
   不要烧、不要交付。检查命令见 `MULTIBOARD_MAP.md` §4.2。
-- 构建缺文件时，优先复用 test 构建的 `workspace`/`downloads`/`sstate` 重编；
-  不要靠改 `.../git/...` 镜像 URL 硬绕。
+- 构建缺文件时，只允许复用已有 `downloads` 缓存（`YOCTO_DL_DIR`/`DL_DIR`）重编；
+  不要复用旧 `sstate-cache`/`tmp-glibc`/`workspace` 编译产物，也不要靠改 `.../git/...` 镜像 URL 硬绕。
 
 ---
 
@@ -168,6 +173,13 @@ TSV 引用的文件是否齐全、bootfs/rootfs 是否非空、WIC/TSV 分区是
 缺文件先别烧，告诉我怎么重编。
 ```
 
+### LVGLSharp（STM32MP13 .NET 图形程序 + 开机自启）
+
+```text
+使用 shuhe-ostl-lvglsharp 给 STM32MP13 板子添加一个 .NET 10 + LVGLSharp 图形程序并开机自启，
+按 skill 模板生成 layer/recipe/systemd，构建 .deb 并部署验证。
+```
+
 ### BSP（MP2/257F-DK）
 
 ```text
@@ -182,5 +194,5 @@ TSV 引用的文件是否齐全、bootfs/rootfs 是否非空、WIC/TSV 分区是
 -
 ```
 
-如果我只发了本文件、没有写需求：先问我是纯 app 还是 BSP，以及板子是 MP1 还是 MP2，
+如果我只发了本文件、没有写需求：先问我是纯 app、BSP 还是 LVGLSharp 图形程序，以及板子是 MP13 还是 MP2，
 不要自己乱改。

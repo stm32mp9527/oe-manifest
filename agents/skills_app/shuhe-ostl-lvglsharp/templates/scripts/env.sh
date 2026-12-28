@@ -17,7 +17,9 @@ if [ -z "${YOCTO_ROOT:-}" ]; then
   if [ -n "$_CAND" ] && [ -d "$_CAND/layers" ] && [ -d "$_CAND/.repo" ]; then
     YOCTO_ROOT="$_CAND"
   else
-    YOCTO_ROOT="${HOME}/work/shuhe"
+    # Not inside a repo checkout (e.g. copied deploy scripts on a PC): use current dir.
+    # Build/install need <ROOT>; set YOCTO_ROOT=<ROOT> explicitly in that case.
+    YOCTO_ROOT="$PWD"
   fi
 fi
 export YOCTO_ROOT
@@ -35,7 +37,7 @@ case "$BOARD_KIND" in
     _DEFAULT_MACHINE="gk-mp135-v01-opteemin"
     _PREFERRED_BUILD="build-openstlinuxweston-stm32mp13-disco-test"
     _FALLBACK_BUILD="build-container"
-    _DEFAULT_BOARD_HOST="root@10.10.2.102"
+    _DEFAULT_BOARD_HOST="root@10.10.2.101"
     _TEMPLATE_DIR="gk"
     ;;
   generic|stm32mp13-disco-test|stm32mp13-disco|stm32mp13-disco-dk|*)

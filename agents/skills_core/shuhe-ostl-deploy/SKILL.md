@@ -21,10 +21,10 @@ description: |
    官方 `meta-st` 或临时目录塞一次性脚本。
 2. **dts 优先**:修改/新增外设**尽量只改 dts/dtsi**(+pinctrl 引脚组、内核 config fragment)。
    **任何 C 代码与非配置文件不得随意修改** —— 必须先向用户说明理由并获得明确批准。
-3. **test 体系保护区**:带 `-test` 后缀的一切资产(dts/dtsi/pinctrl/defconfig/conf/DDR 参数)
-   与 test 构建目录(`build-openstlinuxweston-stm32mp13-disco-test`)是现役资产,
-   未经用户逐项批准不得修改。
-4. **分支纪律**:试验性改动一律先建/用 `shuhe-dev-lwg` 分支(或 `shuhe-dev-<主题>`);
+3. **现有构建目录保护区**:未经用户逐项批准，不得修改已有构建目录的 `conf/`
+   （尤其 V10 的 `build-container` 与 GK 的 `build-openstlinuxweston-stm32mp13-disco-test`）；
+   也不要改带 `-test` 后缀的共享板级资产。实验请用独立 build 目录。
+4. **分支纪律**:试验性改动一律先建/用 `shuhe-dev-<主题>` 分支;
    `shuhe-dev` 主分支只收"**构建通过 + 板上验证通过 + 人工审核**"的版本,禁止 force-push 主分支。
 5. **回滚文档**:任何改动前,先在工程内记录"原状 + 回滚方式"(改动文件/原值/还原命令),
    改动后更新记录。历史提交不可改写(禁止 rebase 已推送分支)。
@@ -34,12 +34,14 @@ description: |
 
 | 板型 | 机器 | 镜像 | 内存 | 介质 | 设备树 |
 |------|------|------|------|------|--------|
-| 自研多板层(推荐) | `mp13xsip-v10` | `shuhe-test-image-core` | 256MB | eMMC | `layers/meta-mp135` |
-| 旧 test 体系(历史) | `stm32mp13-disco-test` | `shuhe-test-image-core` | 256MB | eMMC | `-test` 体系 |
-| 官方板(附录) | `stm32mp13-disco-dk` | `shuhe-image-core` | 512MB | SD | 官方 `stm32mp135f-dk` |
+| MP13xSIP V10（唯一上板验证板） | `mp13xsip-v10-adc` | `shuhe-test-image-core` | 256MB | eMMC | `layers/meta-mp135` |
+| GK_MP135 V01（机器配置保留，未上板验证） | `gk-mp135-v01-opteemin` | `shuhe-test-image-core` | 256MB | eMMC | `layers/meta-mp135` |
 
-> 2026-11 起，新板优先走 `layers/meta-mp135`（一板一 machine conf + 一板一
-> board-dts 目录），不要再复制 test 体系。详见 §5.5 与 `MULTIBOARD_MAP.md`。
+> 标准 `meta-st` 的 `stm32mp13-disco-dk/-test/-disco`、`stm32mp1`、`stm32mp1-efi`
+> 保留给官方流程，**不是我们的板子**；自研板一律走 `layers/meta-mp135`（一板一
+> machine conf + 一板一 board-dts 目录），不要复制 test 体系。
+> 干净 clone 里 `meta-mp135` 由 `shuhe-ostl-lvglsharp` 的 `install-layer.sh`
+> 从 skill 模板落地；详见 §5 与 `MULTIBOARD_MAP.md`。
 
 - manifest:`github.com/stm32mp9527/oe-manifest`(branch `shuhe-dev`)
 - fork 全部在 `github.com/stm32mp9527/`(linux / u-boot / optee_os / arm-trusted-firmware /
@@ -50,33 +52,27 @@ description: |
   r3.1 patch;linux/optee fork 代码含 r3.1 内容);组件版本:内核 6.6.129 /
   U-Boot 2023.10 / OP-TEE 4.0.0 / TF-A 2.10.24
 
-## 1.5 分发与自举(完整手册随层分发,agent 只装 stub)
+## 1.5 分发与安装（集中在 agents/）
 
-**完整手册(本文件)随 meta-st-stm32mp 层分发**:`repo sync` 后自动位于
-`~/shuhe/layers/meta-st/meta-st-stm32mp/docs/shuhe-skill/`(本目录)。
-opencode / OpenClaw 里注册的是 **oe-manifest 仓库 `skill/` 下的入口 stub**
-(短描述 + 自举命令 + 指向本手册),正文只在需要时读取,以省 token。
-
-新电脑只需安装 stub(纯 markdown,agent 无关,AI 代劳或领导照抄;https 失败换 ssh
-协议或先配 SSH key):
-
-| agent | 安装目标目录 | 触发方式 |
-|-------|-------------|---------|
-| opencode | `~/.config/opencode/skills/shuhe-ostl-deploy/` | 触发词自动加载 |
-| OpenClaw(龙虾) | `~/.openclaw/skills/shuhe-ostl-deploy/`(全机共享)或 `~/.openclaw/workspace/skills/`(单 agent,优先级更高) | 触发词自动注入 |
-| 其他 agent(Crush/Claude Code 等) | 工作区任意位置,如 `~/shuhe-skill/` | 开局让 agent 读 stub 并遵守铁律 |
+完整手册随 `oe-manifest` 仓库分发，`repo sync` 后位于
+`<ROOT>/.repo/manifests/agents/skills_core/shuhe-ostl-deploy/`。
+opencode / Claude Code / OpenClaw 等 agent 统一通过相对路径脚本注册，不需要复制文件：
 
 ```bash
-git clone -b shuhe-dev --depth 1 https://github.com/stm32mp9527/oe-manifest.git /tmp/om
-mkdir -p ~/.config/opencode/skills && cp -r /tmp/om/skill ~/.config/opencode/skills/shuhe-ostl-deploy
-# OpenClaw:把 mkdir/cp 的目标换成 ~/.openclaw/skills/shuhe-ostl-deploy
+cd <ROOT>
+sh .repo/manifests/agents/setup.sh
 ```
 
-- 装完自检:下一轮对话 agent 应能在 skill 清单中看到 `shuhe-ostl-deploy`
-  (`openclaw skills list`,或直接问 agent"你有哪些 skill")
-- **硬约束**:bitbake 只能跑在 Linux(Ubuntu,≥100GB 磁盘)。agent 主机不是 Linux 时,
-  让 agent ssh 到 Linux 构建机执行,手册流程不变
-- 装好后的开场白:**"一键部署"**(全新环境)/ "shuhe 部署" / "新板子适配"
+`setup.sh` 会扫描 `.repo/manifests/agents/skills_*/*/` 并在
+`~/.config/opencode/skills/`、`~/.claude/skills/`、`~/.openclaw/skills/` 下建立软链接；
+也可用 `SKILL_TARGET_DIRS="<dir1> <dir2>"` 自定义目标目录。
+
+- 装完自检：下一轮对话 agent 应能在 skill 清单中看到 `shuhe-ostl-deploy`
+- **硬约束**：bitbake 只能跑在 Linux（Ubuntu，≥100GB 磁盘）。agent 主机不是 Linux 时，
+  让 agent ssh 到 Linux 构建机执行，手册流程不变
+- 装好后的开场白：**"一键部署"** / "shuhe 部署" / "新板子适配"
+- 上层应用开发走 `shuhe-ostl-app`；.NET + LVGLSharp + `/dev/fb0` 图形程序 + 开机自启
+  走 `.repo/manifests/agents/skills_app/shuhe-ostl-lvglsharp/SKILL.md`
 
 ## 1.6 BSP 组件指向表(SRCREV 纪律)
 
@@ -108,27 +104,29 @@ mkdir -p ~/.config/opencode/skills && cp -r /tmp/om/skill ~/.config/opencode/ski
    `sudo apt install -y chrpath diffstat lz4 gawk git-core texinfo gcc-multilib build-essential
    socat cpio python3 python3-pip python3-git python3-jinja2 xz-utils debianutils iputils-ping
    libegl1-mesa libsdl1.2-dev zstd liblz4-tool file repo bsdmainutils git-lfs`
-3. **repo 同步**:
+3. **repo 同步**(在当前工作目录下新建 `shuhe/`，也可换用任意空目录):
    ```bash
-   mkdir -p ~/shuhe && cd ~/shuhe
+   mkdir -p shuhe && cd shuhe
    repo init -u https://github.com/stm32mp9527/oe-manifest.git -b shuhe-dev -m default.xml
    repo sync -j8        # 网络失败递增间隔重试
+   sh .repo/manifests/agents/setup.sh
    ```
-4. **创建 build 目录(唯一允许的脚本引用)**:
-   ```bash
-   cd ~/shuhe
-   DISTRO=openstlinux-weston MACHINE=stm32mp13-disco-test \
-       source layers/meta-st/scripts/envsetup.sh
-   # 首次会有缺包警告,按提示回答 y 忽略
-   ```
-5. **写 local.conf**:将 `templates/local.conf.shuhe` 内容追加到
-   `build-*/conf/local.conf` 末尾(勿删减;DK 板用 `templates/local.conf.dk`)
-6. **构建**:`bitbake shuhe-test-image-core`(首次 1~2 小时,可中断续跑)
+4. **准备 build 目录**:
+   - V10/GK 自研板：执行
+     `.repo/manifests/agents/skills_app/shuhe-ostl-lvglsharp/templates/scripts/install-layer.sh`
+     （自动落地 `layers/meta-mp135` + `layers/meta-lvglsharp`，并生成 `build-container` 或 GK build 目录）。
+   - 其他/官方 machine：`DISTRO=openstlinux-weston MACHINE=<machine> source layers/meta-st/scripts/envsetup.sh`
+     （首次缺包警告按提示回答 y）。
+5. **写 local.conf**：V10/GK 由 skill 的 `templates/v10|gk/local.conf` 生成；其他机器按
+   `agents/skills_app/shuhe-ostl-lvglsharp/templates/v10/local.conf` 参考，至少确认
+   `MACHINE`/`DISTRO`/`DL_DIR`（只复用 downloads，不复用 sstate）。
+6. **构建**：`bitbake shuhe-test-image-core`（首次 1~2 小时，可中断续跑；只需构建应用包时
+   `bitbake lvglsharp-demo`）。
 7. **产物验证(必做,防 bootfs 空)**:
    ```bash
-   IMG=tmp-glibc/deploy/images/stm32mp13-disco-test
+   IMG=<BUILD>/tmp-glibc/deploy/images/<MACHINE>
    debugfs -R "ls -p /" $IMG/shuhe-test-image-core-*.splitted-bootfs-*.ext4 | grep -E 'uImage|dtb|extlinux|initrd'
-   ls $IMG/flashlayout_shuhe-test-image-core/optee/FlashLayout_emmc_stm32mp135f-test-optee.tsv
+   ls $IMG/flashlayout_shuhe-test-image-core/optee/FlashLayout_emmc_*-optee.tsv
    ```
 8. **烧录指引**:STM32CubeProgrammer 加载上述 tsv 烧 eMMC(板子 USB DFU 模式)
 
@@ -137,8 +135,8 @@ mkdir -p ~/.config/opencode/skills && cp -r /tmp/om/skill ~/.config/opencode/ski
 用户要本地改内核/固件源码时,**先建 workspace,再在 workspace 里改**:
 
 ```bash
-cd build-openstlinuxweston-stm32mp13-disco-test
-source ../layers/openembedded-core/oe-init-build-env .
+cd <BUILD>
+source <ROOT>/layers/openembedded-core/oe-init-build-env .
 devtool modify linux-stm32mp        # → workspace/sources/linux-stm32mp
 devtool modify u-boot-stm32mp       # (workspace 里默认没有 u-boot,需单独执行)
 devtool modify optee-os-stm32mp
@@ -163,46 +161,26 @@ devtool modify tf-a-stm32mp
 2. **输出修改计划**(列出每个外设要动的文件与属性,四层:内核/u-boot/tf-a/optee
    + 连锁项:PLL4P 时钟双处一致、内核 CONFIG、pinctrl 冲突检查)
 3. **用户确认后修改**:只改 dts/dtsi(pinctrl/config fragment 允许),试验分支上做
-4. **构建 + 给用户板端验证命令**(验证命令见 CUSTOM_MAP.md 各节)
+4. **构建 + 给用户板端验证命令**(按 `MULTIBOARD_MAP.md` 与板级 `README.md` 验证)
 
-> 详细映射表见 **HARDWARE_MAP.md**;板级差异定位见 **CUSTOM_MAP.md**。
+## 5. 新板：meta-mp135 多板层
 
-## 5. 新板生成流程(legacy,仅历史板)
-
-> **2026-11 起,新板优先走 `layers/meta-mp135` 多板层**,见 §5.5 与
-> `MULTIBOARD_MAP.md`。本节只保留给必须沿用 test 体系的历史板;
-> 新板不要把官方 `meta-st`/test 体系再复制一份。
-
-领导给一块新核心板/底板时,以 test 体系为模板生成全套骨架(**首次构建即可启动**,
-再按第 4 节适配外设差异):
-
-| 层 | 生成内容(复制 test 对应文件改名) |
-|----|----------------------------------|
-| 内核 | `arch/arm/boot/dts/st/<dt>.dts` + `<dt>.dtsi` + `<soc>-test-pinctrl.dtsi`(无需注册 Makefile) |
-| U-Boot | `arch/arm/dts/<dt>.dts` + `<dt>-u-boot.dtsi` + **新 defconfig**(`CONFIG_DEFAULT_DEVICE_TREE=<dt>`,复制 `stm32mp13_test_defconfig`)+ `arch/arm/dts/Makefile` 注册行 |
-| TF-A | `fdts/<dt>.dts` + `<dt>-fw-config.dts`(DDR 参数按板内存) |
-| OP-TEE | `core/arch/arm/dts/<dt>.dts` + `plat-stm32mp1/conf.mk` flavor 注册(内存大小规则) |
-| meta-st-stm32mp | `conf/machine/<name>.conf`(引用新 dt + 新 defconfig)+ `recipes-st/images/<image>.bb`(**必含 bootfs 修复行**:`IMAGE_INSTALL:append = " ${MACHINE_ESSENTIAL_EXTRA_RDEPENDS} st-initrd"`) |
-
-提交到试验分支,push,构建验证后按分支纪律合入。
-
-## 5.5 新板首选:meta-mp135 多板层(2026-11 起)
-
-- 层:`/home/lanyang/work/shuhe/layers/meta-mp135`;每块自研板 =
-  `conf/machine/<machine>.conf` + `recipes-bsp/board-dts/<machine>/`;
-  新板只加文件,不改已有板,不改官方 `meta-st`。
-- 生成:`cd layers/meta-mp135 && tools/new-board.sh <machine> --from mp13xsip-v10 --desc "..."`。
-- 四层仍要改:`kernel.dts` / `tf-a.dts`(+fw-config/ddr) / `optee.dts` /
-  `u-boot.dts`(+dtsi/defconfig);外加 pinctrl、machine conf、U-Boot defconfig。
-- 构建:`tools/build-board.sh <machine>`(临时改 local.conf 的 `MACHINE`,
-  结束自动恢复;不要用 `bitbake -R` 假切换)。
-- 官方隔离:bbappend 全部带 `MP135_DTS` 守卫;构建前复核
+- 层：`<ROOT>/layers/meta-mp135`（干净 clone 里由 `shuhe-ostl-lvglsharp` 的
+  `install-layer.sh` 从 `templates/meta-mp135/` 自动落地，不随标准 `default.xml` 拉取）；
+  每块自研板 = `conf/machine/<machine>.conf` + `recipes-bsp/board-dts/<machine>/`；
+  新板只加文件，不改已有板，不改官方 `meta-st`。
+- 生成：`cd <ROOT>/layers/meta-mp135 && tools/new-board.sh <machine> --from mp13xsip-v10 --desc "..."`。
+- 四层仍要改：`kernel.dts` / `tf-a.dts`(+fw-config/ddr) / `optee.dts` /
+  `u-boot.dts`(+dtsi/defconfig)；外加 pinctrl、machine conf、U-Boot defconfig。
+- 构建：`tools/build-board.sh <machine>`（临时改 local.conf 的 `MACHINE`，
+  结束自动恢复；不要用 `bitbake -R` 假切换）。
+- 官方隔离：bbappend 全部带 `MP135_DTS` 守卫；构建前复核
   `bitbake -e stm32mp13-disco | grep MP135_` → `MP135_ACTIVE=0`、`MP135_DTS` 空。
-- 已验证要点:PD3/TIM2_CH1=**AF3**;`panel-backlight`/`panel-rgb` 电源用
-  `v3v3_ao`;YT8531 由 `recipes-core/phy-tune` 写 `0xA003=0x20F8`
-  (内核 YT8531 分支不读 `rx/tx-internal-delay-ps`);extlinux 用
-  `root=PARTLABEL=rootfs` + 显式 `FDT /...dtb`;eMMC 设备名可能
-  `mmcblk0/mmcblk1` 变化;默认亮度 3。
+- 已验证要点：PD3/TIM2_CH1=**AF3**；`panel-backlight`/`panel-rgb` 电源用
+  `v3v3_ao`；YT8531 由 `recipes-core/phy-tune` 写 `0xA003=0x20F8`
+  (内核 YT8531 分支不读 `rx/tx-internal-delay-ps`)；extlinux 用
+  `root=PARTLABEL=rootfs` + 显式 `FDT /...dtb`；eMMC 设备名可能
+  `mmcblk0/mmcblk1` 变化；默认亮度 3。
 - **详细步骤 / 微调表 / 烧录包完整性检查见 `MULTIBOARD_MAP.md`**。
 
 ## 6. 网络说明(实测经验,直接引用)
@@ -237,7 +215,7 @@ devtool modify tf-a-stm32mp
 | github https 拉取失败 | 网络不稳 | 用 ssh 协议;或本地建 git 镜像到 `downloads/git2/` 离线 fetch |
 | locale 报错 | 非 en_US.UTF-8 | `sudo locale-gen en_US.UTF-8` |
 | 烧录报 file not found | TSV 引用的 TF-A/FIP/optee/kernel 文件缺失/空 | 跑 `MULTIBOARD_MAP.md` §4.2 验包;重编 |
-| `arm-trusted-firmware/`、`optee/`、`kernel/` 空 | 构建/部署未完成(fetch 失败/增量) | 复用 test workspace/downloads/sstate 重编 |
+| `arm-trusted-firmware/`、`optee/`、`kernel/` 空 | 构建/部署未完成(fetch 失败/增量) | 只复用已有 downloads（`YOCTO_DL_DIR`/`DL_DIR`）重编；不要复用 sstate/tmp |
 | GitHub timeout 且 URL 出现 `/git/` | 原始 fetch 失败 + MIRRORS 回退 | 复用本地 mirror;取消强制 github |
 | WIC 与 TSV 的 vendorfs/rootfs 偏移不一致 | TSV/WIC 来自不同配方 | 用匹配的 TSV/WIC 或重新生成 |
 | link 1000M 但 rx_packets 不增长/ARP incomplete | YT8531 `0xA003` RX tap 被清 0 | `phy-tune` 写 `0xA003=0x20F8` |
@@ -249,9 +227,7 @@ devtool modify tf-a-stm32mp
 ## 9. 知识文件索引
 
 - `MULTIBOARD_MAP.md` —— **meta-mp135 新板建层/微调/烧录包完整性(2026-11 起首选)**
-- `CUSTOM_MAP.md` —— 旧 test 体系外设修改点(历史参考,行号级定位 + 验证命令)
 - `HARDWARE_MAP.md` —— 硬件参数 → 修改点映射(板卡适配问答库;新板结合 MULTIBOARD_MAP)
-- `templates/local.conf.shuhe` / `local.conf.dk` / `machine-variant.tmpl` —— local.conf 内容源
 - `ROLLBACK.md` —— 历史改动的原状与还原方式(铁律 #5,每次改动必须更新)
 ## 10. 交付物与磁盘清理（2026-11 起）
 

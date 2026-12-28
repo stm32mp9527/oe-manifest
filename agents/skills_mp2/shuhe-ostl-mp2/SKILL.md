@@ -151,13 +151,13 @@ ERROR_QA:remove = "version-going-backwards"
 # BB_NUMBER_THREADS = "8"
 # PARALLEL_MAKE = "-j8"
 
-# 可选：共享下载/缓存目录；客户交付物里不要写死本机路径
+# 可选：复用已有 downloads；客户交付物里不要写死本机路径
 # DL_DIR = "<SHARED_DOWNLOADS>"
-# SSTATE_DIR = "<SHARED_SSTATE>"
+# 不要复用别人的 sstate-cache / tmp-glibc；只允许复用已有 downloads
 ```
 
 **交付纪律**：客户新机器上用 `envsetup.sh` 生成自己的 `local.conf`，不要把本机的
-`DL_DIR`/`SSTATE_DIR` 复制给客户。
+`DL_DIR`/`SSTATE_DIR` 复制给客户；只允许共享 downloads，sstate/tmp 由客户新构建生成。
 
 ### 2.6 构建
 
@@ -867,5 +867,5 @@ IMAGE_ROOTFS_EXTRA_SPACE = "65536"   # 64 MB
 
 - `HARDWARE_MAP.md` —— 257F-DK 板级参数、boot switch、连接器、DTS 节点映射
 - `CUSTOM_MAP.md` —— 常用本地修改/外设启用/自定义板导航
-- `README.md` —— 文件清单、stub 安装、维护纪律
+- `README.md` —— 文件清单、安装注册、维护纪律
 - `ROLLBACK.md` —— 改动记录模板

@@ -7,6 +7,8 @@ if [ -x "$DOTNET_ROOT/dotnet" ] && "$DOTNET_ROOT/dotnet" --list-sdks 2>/dev/null
 fi
 echo "[..] installing .NET 10 SDK into $DOTNET_ROOT"
 mkdir -p "$DOTNET_ROOT"
-curl -fsSL https://dot.net/v1/dotnet-install.sh -o /tmp/dotnet-install.sh
-bash /tmp/dotnet-install.sh --channel 10.0 --install-dir "$DOTNET_ROOT" --no-path
+TMP_INSTALL="$(mktemp "${TMPDIR:-/tmp}/dotnet-install.XXXXXX.sh")"
+trap 'rm -f "$TMP_INSTALL"' EXIT
+curl -fsSL https://dot.net/v1/dotnet-install.sh -o "$TMP_INSTALL"
+bash "$TMP_INSTALL" --channel 10.0 --install-dir "$DOTNET_ROOT" --no-path
 "$DOTNET_ROOT/dotnet" --list-sdks

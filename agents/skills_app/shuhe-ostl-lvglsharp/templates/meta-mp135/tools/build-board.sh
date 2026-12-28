@@ -15,7 +15,6 @@ set -euo pipefail
 MACHINE="${1:-}"
 IMAGE="${2:-shuhe-test-image-core}"
 SHUHE_ROOT="${SHUHE_ROOT:-$(cd "$(dirname "$0")/../../.." && pwd)}"
-BUILD_DIR="${BUILD_DIR:-$SHUHE_ROOT/build-openstlinuxweston-stm32mp13-disco-test}"
 LAYER_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 
 if [ -z "$MACHINE" ]; then
@@ -35,6 +34,14 @@ if [ ! -f "$LAYER_DIR/conf/machine/$MACHINE.conf" ]; then
     echo "可用：" >&2
     ls "$LAYER_DIR/conf/machine"/*.conf | xargs -n1 basename | sed 's/\.conf$//' >&2
     exit 1
+fi
+
+# 未显式指定 BUILD_DIR 时按板型选择正式构建目录（也可 export BUILD_DIR=... 覆盖）
+if [ -z "${BUILD_DIR:-}" ]; then
+    case "$MACHINE" in
+        gk-mp135-v01*) BUILD_DIR="$SHUHE_ROOT/build-openstlinuxweston-stm32mp13-disco-test" ;;
+        *) BUILD_DIR="$SHUHE_ROOT/build-container" ;;
+    esac
 fi
 
 LOCAL_CONF="$BUILD_DIR/conf/local.conf"

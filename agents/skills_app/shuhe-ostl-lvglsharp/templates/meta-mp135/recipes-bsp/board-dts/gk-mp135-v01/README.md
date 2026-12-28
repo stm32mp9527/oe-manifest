@@ -47,7 +47,7 @@
 ## 编译（隔离目录）
 
 ```bash
-cd /home/ubuntu/work/shuhe
+cd <ROOT>
 BUILD_DIR=build-gk-mp135-v01 \
   layers/meta-mp135/tools/build-board.sh gk-mp135-v01 shuhe-test-image-core
 ```

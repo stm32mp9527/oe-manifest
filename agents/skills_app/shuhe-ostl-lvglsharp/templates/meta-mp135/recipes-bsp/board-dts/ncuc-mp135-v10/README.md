@@ -18,7 +18,7 @@
 ## 补齐步骤
 
 ```bash
-cd /home/lanyang/work/shuhe/layers/meta-mp135
+cd <ROOT>/layers/meta-mp135
 tools/new-board.sh ncuc-mp135-v10 --from mp13xsip-v10 --desc "NCUC TBOX V10"
 ```
 

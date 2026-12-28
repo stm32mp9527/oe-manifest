@@ -1,13 +1,13 @@
 # MULTIBOARD_MAP — meta-mp135 新板接入 / 微调 / 烧录检查
 
-> 适用：2026-11 起的自研 STM32MP13 板。官方 `meta-st` 板不走本流程。
-> 旧的四层复制流程（`SKILL.md` §5）仅保留给必须沿用 test 体系的历史板；
-> **新板优先走 `layers/meta-mp135`**。
+> 适用：自研 STM32MP13 板。官方 `meta-st` 板不走本流程。
+> **新板只走 `layers/meta-mp135`**。
 >
 > 唯一真相源：
-> - 层：`/home/lanyang/work/shuhe/layers/meta-mp135`
+> - 层：`<ROOT>/layers/meta-mp135`（干净 clone 由 `shuhe-ostl-lvglsharp` 的
+>   `install-layer.sh` 从 skill 模板 `templates/meta-mp135/` 落地）
 > - 板级细节：`recipes-bsp/board-dts/<machine>/README.md`
-> - 本文件：`meta-st-stm32mp/docs/shuhe-skill/MULTIBOARD_MAP.md`
+> - 本文件：`.repo/manifests/agents/skills_core/shuhe-ostl-deploy/MULTIBOARD_MAP.md`
 
 ---
 
@@ -105,7 +105,7 @@ IMAGE_INSTALL:append = " phy-tune network-config mp13-dashboard"
 ### 2.1 生成骨架
 
 ```bash
-cd /home/lanyang/work/shuhe/layers/meta-mp135
+cd <ROOT>/layers/meta-mp135
 tools/new-board.sh <machine> --from mp13xsip-v10 --desc "<板子说明>"
 ```
 
@@ -170,11 +170,11 @@ tools/new-board.sh <machine> --from mp13xsip-v10 --desc "<板子说明>"
 ### 2.8 构建
 
 ```bash
-cd /home/lanyang/work/shuhe/layers/meta-mp135
+cd <ROOT>/layers/meta-mp135
 tools/build-board.sh <machine>
 ```
 
-- 首次构建可复用 test 构建目录的 `downloads`/`sstate`（见 §4.3）。
+- 首次构建只可复用已有 `downloads` 缓存；不要复用旧 `sstate`/`tmp`/workspace（见 §4.3）。
 - 构建后先验包（§4），再烧录。
 
 ### 2.9 烧录
@@ -410,23 +410,21 @@ ls -l "$PKG"/*splitted-rootfs*.ext4
 - TSV 的分区名/偏移与 WIC 的 `.wks`/`fdisk -l` 结果一致；WIC 缺
   vendorfs 而 TSV 期望 vendorfs = 包不一致。
 
-### 4.3 缺文件时怎么重编（复用 test 缓存）
+### 4.3 缺文件时怎么重编（只复用 downloads）
 
-官方 DK/新板构建缺文件，优先复用 `build-openstlinuxweston-stm32mp13-disco-test`
-的 workspace + downloads + sstate，避免 GitHub 抖动：
+官方 DK/新板构建缺文件时，可复用已有 `downloads` 缓存，避免 GitHub 抖动；
+**不要复用旧构建的 `sstate-cache`、`tmp-glibc` 或 `workspace` 编译产物**：
 
 ```bitbake
-# conf/bblayers.conf
-BBLAYERS += "${OEROOT}/build-openstlinuxweston-stm32mp13-disco-test/workspace"
-
-# conf/local.conf
-DL_DIR = "/home/lanyang/work/shuhe/build-openstlinuxweston-stm32mp13-disco-test/downloads"
-SSTATE_DIR = "/home/lanyang/work/shuhe/build-openstlinuxweston-stm32mp13-disco-test/sstate-cache"
+# conf/local.conf：已知已有下载缓存时设置（否则用新 build 自己的 downloads）
+DL_DIR = "<已有 downloads 目录>"
+# 不要设置 SSTATE_DIR / SSTATE_MIRRORS 指向旧构建
 
 # 网络不稳时不要强制 GitHub
 # STM32MP_SOURCE_SELECTION:pn-linux-stm32mp = "github"
 # STM32MP_SOURCE_SELECTION:pn-optee-os-stm32mp = "github"
 # STM32MP_SOURCE_SELECTION:pn-tf-a-stm32mp = "github"
+# STM32MP_SOURCE_SELECTION:pn-u-boot-stm32mp = "github"
 ```
 
 - 改 `bblayers.conf`/`local.conf` 前备份：
@@ -449,7 +447,7 @@ SSTATE_DIR = "/home/lanyang/work/shuhe/build-openstlinuxweston-stm32mp13-disco-t
 | 症状 | 根因 | 处理 |
 |---|---|---|
 | CubeProgrammer 报 file not found | TSV 引用的 TF-A/FIP/optee/kernel 文件缺失或空 | 跑 §4.2 验包；重编，不要硬烧 |
-| `arm-trusted-firmware/`、`optee/`、`kernel/` 空 | 构建/部署未完成（fetch 失败、增量空目录） | 复用 test workspace/downloads/sstate 重编 |
+| `arm-trusted-firmware/`、`optee/`、`kernel/` 空 | 构建/部署未完成（fetch 失败、增量空目录） | 只复用已有 downloads 重编，不复用旧 sstate/tmp |
 | GitHub fetch timeout，日志出现 `/git/...` | 原始 fetch 失败 + MIRRORS 回退 | 复用本地 mirror；取消强制 github |
 | WIC 与 TSV 的 vendorfs/rootfs 偏移不一致 | WIC/TSV 来自不同镜像配方 | 用匹配的 TSV/WIC，或重新生成 |
 | link 1000M 但 `rx_packets` 不增长、ARP incomplete | YT8531 `0xA003` RX tap 被清 0 | `phy-tune.service` 写 `0xA003=0x20F8` |
@@ -473,11 +471,11 @@ SSTATE_DIR = "/home/lanyang/work/shuhe/build-openstlinuxweston-stm32mp13-disco-t
 | `tools/new-board.sh` | 新板骨架 |
 | `tools/build-board.sh` | 按 machine 构建（临时改 local.conf，自动恢复） |
 | `tools/rollback.sh` | 回滚到迁移前备份 |
-| `CUSTOM_MAP.md` / `HARDWARE_MAP.md` | 旧 test 体系的外设定位（历史参考） |
+| `HARDWARE_MAP.md` | 硬件参数 → 修改点映射（板卡适配问答库） |
 
 ## 交付物保留策略（2026-11）
 
 - 一块板只留：最新完整镜像 1 个 + 最终源码/UI 备份 1 个 + `meta-mp135` 的 DTS/patch 提交。
 - 旧 fixN 镜像、旧中间备份、`fixN-pkg`、空 `build` 可删。
-- 不删 `layers/`、当前 `build-openstlinuxweston-stm32mp13-disco-test/`、最新完整镜像/最终 UI 备份。
+- 不删 `layers/`、当前正式构建目录（V10=`build-container`；GK=`build-openstlinuxweston-stm32mp13-disco-test`）、最新完整镜像/最终 UI 备份。
 - 非活跃 build 先 `du -sh` 确认，再删除；官方 `meta-st` 不改。

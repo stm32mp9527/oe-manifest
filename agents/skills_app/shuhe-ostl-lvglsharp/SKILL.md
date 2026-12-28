@@ -14,7 +14,7 @@ description: |
 
 > 所有模板都在本目录 `templates/` 内，**不依赖外部 layer 文档或 layer 里的副本**。
 > 适用：STM32MP13 系列 OpenSTLinux 板（有 `/dev/fb0` 的 16bpp RGB565 framebuffer；
-> 已实测 MP13xSIP V10 800×480 与 GK_MP135 V01 1280×720 的比例/stride 适配）。
+> 已实测 MP13xSIP V10 800×480；GK_MP135 V01 1280×720 按同一套比例/stride 逻辑适配，但尚未上板验证）。
 
 ## 0. 目标与铁律
 
@@ -52,7 +52,7 @@ description: |
 
 ## 1. 环境与路径（先发现，不要硬编码）
 
-- 工作区：`<ROOT>` = 含 `.repo/` 与 `layers/` 的目录，容器内通常是 `/home/ubuntu/work/shuhe`。
+- 工作区：`<ROOT>` = 含 `.repo/` 与 `layers/` 的目录，容器内通常是 `<ROOT>`。
 - 容器：`ssh shuhe` → `docker exec -it ubuntu2404 bash -c 'su - ubuntu'`；构建在容器内 `ubuntu` 用户完成。
 - **板子/自建层/构建目录映射（重要，先确认再动手）**：
   - 当前工作区的自建板级层是 **`<ROOT>/layers/meta-mp135` 一个多板层**（不是两块板各一个独立 layer 目录）：
@@ -114,7 +114,7 @@ cd <ROOT>/.repo/manifests/agents/skills_app/shuhe-ostl-lvglsharp/templates/scrip
 # 能访问板子的机器：
 ./deploy.sh [deb路径]      # 选最新 .deb；md5 校验上传到 /root；dpkg -i --force-depends；enable+restart
 ./verify.sh [--reboot]     # 检查 service/进程/字体/journal/fb；--reboot 自动重启并等板子回来验证自启
-./capture.sh /tmp/fb.png   # 从板子 dd /dev/fb0（按真实 stride/16bpp RGB565）转 PNG 目视验证
+./capture.sh ./fb0.png    # 从板子 dd /dev/fb0（按真实 stride/16bpp RGB565）转 PNG 目视验证
 
 # 将来 GK 板（未上板验证，需另行确认 gk-early-init/HDMI 接管）：
 # BOARD_KIND=gk-mp135 BOARD_HOST=root@<gk-ip> ./install-layer.sh && ./build.sh
@@ -191,7 +191,7 @@ templates/
 - `Panel` 设 `EnableLvglInputEvents = false` 走被动属性应用；`BackColor` 在 16bpp 屏会有 RGB565 量化。
 - `TMPDIR=/var/tmp` 写进 service（板 `/tmp` 可能是小 tmpfs）；V10 上 `/var/volatile/tmp` 约 92MB。
 - 屏幕尺寸/stride 从 sysfs 读取：`/sys/class/graphics/fb0/virtual_size`、`stride`、`bits_per_pixel`；
-  只支持 16bpp RGB565（V10 800×480 stride=1664；GK 1280×720 也兼容）。
+  只支持 16bpp RGB565（V10 800×480 stride=1664；GK 1280×720 按同一逻辑适配，未上板验证）。
 
 ## 4. 修改/扩展应用
 
@@ -209,7 +209,7 @@ templates/
 - [ ] `bitbake shuhe-test-image-core` 后 manifest 包含 `lvglsharp-demo`（集成验证，可选）；
 - [ ] 板端 `systemctl is-enabled lvglsharp-demo.service` = enabled，`is-active` = active；
 - [ ] `ps | grep "[l]vglsharp-demo"` 有进程；`journalctl -u lvglsharp-demo` 无异常退出循环；
-- [ ] `capture.sh` 抓出的 PNG 为预期的 800×480/1280×720 LVGLSharp 界面（中文/英文/时钟正常，非白屏）；
+- [ ] `capture.sh` 抓出的 PNG 为预期的 800×480（V10）LVGLSharp 界面（中文/英文/时钟正常，非白屏）；GK 需另行上板验证 1280×720；
 - [ ] 重启后无需人工操作直接出现 LVGLSharp 界面（`verify.sh --reboot` 通过，旧 dashboard 被杀掉）；
 - [ ] 层改动在 `<ROOT>/layers/meta-lvglsharp`，`bblayers.conf` 包含该层；记录写清 board/IP、deb 路径、验证输出。
 

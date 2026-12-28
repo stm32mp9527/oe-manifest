@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Capture the board's /dev/fb0 to a PNG on the build host for visual verification.
-# Usage: capture.sh [out.png]   (default /tmp/opencode/fb0.png)
+# Usage: capture.sh [out.png]   (default ./fb0.png)
 set -euo pipefail
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/env.sh"
-OUT="${1:-/tmp/opencode/fb0.png}"
+OUT="${1:-./fb0.png}"
 read -r W H <<< "$(ssh $SSH_OPTS "$BOARD_HOST" 'cat /sys/class/graphics/fb0/virtual_size' | tr -d '\r' | tr ',' ' ')"
 STRIDE="$(ssh $SSH_OPTS "$BOARD_HOST" 'cat /sys/class/graphics/fb0/stride' | tr -d '\r\n ')"
 BPP="$(ssh $SSH_OPTS "$BOARD_HOST" 'cat /sys/class/graphics/fb0/bits_per_pixel' | tr -d '\r\n ')"

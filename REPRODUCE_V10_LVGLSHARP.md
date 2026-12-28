@@ -32,11 +32,11 @@
 
 ## 2. 硬性规则（必须遵守）
 
-1. **干净工作区**：在服务器容器里新建一个时间戳目录（例如 `/home/ubuntu/work/lvgl-demo-YYYYmmdd-HHMMSS`）；**不要动 `/home/ubuntu/work/shuhe`、`build-container`、`build-openstlinuxweston-stm32mp13-disco-test` 或其中任何已有文件**。
+1. **干净工作区**：在服务器容器里新建一个时间戳目录（例如 `$HOME/work/lvgl-demo-YYYYmmdd-HHMMSS`）；**不要动 `$HOME/work/shuhe`、`build-container`、`build-openstlinuxweston-stm32mp13-disco-test` 或其中任何已有文件**。
 2. **只允许复用 downloads**：
-   - 可以设置 `YOCTO_DL_DIR=/home/ubuntu/work/shuhe/build-openstlinuxweston-stm32mp13-disco-test/downloads`（只在它存在且可读时）；
+   - 可以设置 `YOCTO_DL_DIR="$HOME/work/shuhe/build-openstlinuxweston-stm32mp13-disco-test/downloads"`（只在它存在且可读时）；
    - **绝对不要设置 `SSTATE_DIR`/`SSTATE_MIRRORS` 指向旧构建，不要拷贝旧 `sstate-cache`、`tmp-glibc`、`build-*` 或已编译产物**。新 build 必须在自己的 `build-container/sstate-cache` 里从源码编译；
-   - 不要从 `/home/ubuntu/work/shuhe/layers` 拷贝 `meta-mp135`/其它层，必须用本仓库 skill 模板自带的层（这样才是 clone 可复现）。
+   - 不要从 `$HOME/work/shuhe/layers` 拷贝 `meta-mp135`/其它层，必须用本仓库 skill 模板自带的层（这样才是 clone 可复现）。
 3. 不改 kernel / U-Boot / TF-A / OP-TEE / DTS / 分区，不刷机；只构建/安装用户态应用包并启用 systemd 服务。
 4. 每一步失败都要停下来查原因并修复，不要伪造成功；最终报告必须包含实际命令输出摘要。
 
@@ -67,21 +67,21 @@ docker exec -it ubuntu2404 bash -c 'su - ubuntu'
 set -e
 unset BBPATH BUILDDIR SSTATE_DIR SSTATE_MIRRORS
 # 全新空目录，不要用已有 shuhe 目录
-WS=/home/ubuntu/work/lvgl-demo-$(date +%Y%m%d-%H%M%S)
+WS="$HOME/work/lvgl-demo-$(date +%Y%m%d-%H%M%S)"
 mkdir -p "$WS" && cd "$WS"
 echo "WS=$WS"
 
 # 可选：只复用 downloads 下载缓存（不存在就跳过，让 bitbake 自行下载）
-if [ -d /home/ubuntu/work/shuhe/build-openstlinuxweston-stm32mp13-disco-test/downloads ]; then
-  export YOCTO_DL_DIR=/home/ubuntu/work/shuhe/build-openstlinuxweston-stm32mp13-disco-test/downloads
+if [ -d "$HOME/work/shuhe/build-openstlinuxweston-stm32mp13-disco-test/downloads" ]; then
+  export YOCTO_DL_DIR="$HOME/work/shuhe/build-openstlinuxweston-stm32mp13-disco-test/downloads"
 fi
 # 注意：不要设置 YOCTO_SSTATE_DIR / SSTATE_DIR！新构建自己从头编译
 
 # 1) clone manifest + 标准层（repo 工具优先用现有 repo 可执行文件，避免下载 gerrit 失败）
-REV=$(git -C /home/ubuntu/work/shuhe/.repo/repo rev-parse HEAD 2>/dev/null || true)
+REV=$(git -C "$HOME/work/shuhe/.repo/repo" rev-parse HEAD 2>/dev/null || true)
 if [ -n "$REV" ]; then
   repo init -u https://github.com/stm32mp9527/oe-manifest.git -b shuhe-dev -m default.xml \
-    --repo-url=/home/ubuntu/work/shuhe/.repo/repo --repo-rev="$REV" --no-clone-bundle
+    --repo-url="$HOME/work/shuhe/.repo/repo" --repo-rev="$REV" --no-clone-bundle
 else
   repo init -u https://github.com/stm32mp9527/oe-manifest.git -b shuhe-dev -m default.xml
 fi
@@ -130,7 +130,7 @@ bitbake -e shuhe-test-image-core 2>/dev/null | grep -E '^(MACHINE|IMAGE_INSTALL)
 
 如果 `build.sh` 报 `dotnet not found`：在容器里执行
 `cd "$WS/.repo/manifests/agents/skills_app/shuhe-ostl-lvglsharp/templates/scripts" && ./bootstrap-dotnet.sh`
-（容器一般已有 `/home/ubuntu/.dotnet/dotnet`，脚本会跳过）。
+（容器一般已有 `$HOME/.dotnet/dotnet`，脚本会跳过）。
 把 `WS` 记下来，下一步会用到。
 
 ## 5. 阶段 B：部署到 V10 板（在本机能访问板子时执行）
@@ -139,15 +139,16 @@ bitbake -e shuhe-test-image-core 2>/dev/null | grep -E '^(MACHINE|IMAGE_INSTALL)
 如果本机就是阶段 A 的构建机，直接 `cd "$WS"` 并执行后面 `./deploy.sh`/`./verify.sh`/`./capture.sh` 即可；否则先在服务器把脚本和 deb 拿到本机（不需要本机提前 clone 仓库）：
 
 ```bash
-# 把 <WS> 替换成阶段 A 的完整路径，例如 /home/ubuntu/work/lvgl-demo-20261228-143000
-WS=/home/ubuntu/work/lvgl-demo-CHANGE_ME
-rm -rf /tmp/lvglsharp-scripts && mkdir -p /tmp/lvglsharp-scripts
-ssh shuhe "docker exec ubuntu2404 su - ubuntu -c 'tar -C $WS/.repo/manifests/agents/skills_app/shuhe-ostl-lvglsharp/templates/scripts -czf - .'" | tar xzf - -C /tmp/lvglsharp-scripts
-ssh shuhe "docker exec ubuntu2404 su - ubuntu -c 'cat $WS/build-container/tmp-glibc/deploy/deb/cortexa7t2hf-neon-vfpv4/lvglsharp-demo_1.0-r0.0_armhf.deb'" > /tmp/lvglsharp-demo.deb
-ls -lh /tmp/lvglsharp-demo.deb
+# 在本机当前目录下准备部署文件（相对路径），把 WS_REMOTE 替换成阶段 A 构建机上的 WS 路径
+DEPLOY_DIR=./lvglsharp-deploy
+WS_REMOTE="<阶段 A 的 WS 路径>"
+rm -rf "$DEPLOY_DIR" && mkdir -p "$DEPLOY_DIR/scripts"
+ssh shuhe "docker exec ubuntu2404 su - ubuntu -c 'tar -C $WS_REMOTE/.repo/manifests/agents/skills_app/shuhe-ostl-lvglsharp/templates/scripts -czf - .'" | tar xzf - -C "$DEPLOY_DIR/scripts"
+ssh shuhe "docker exec ubuntu2404 su - ubuntu -c 'cat $WS_REMOTE/build-container/tmp-glibc/deploy/deb/cortexa7t2hf-neon-vfpv4/lvglsharp-demo_1.0-r0.0_armhf.deb'" > "$DEPLOY_DIR/lvglsharp-demo.deb"
+ls -lh "$DEPLOY_DIR/lvglsharp-demo.deb"
 ```
 
-如果 deb 文件名版本不是 `1.0-r0.0`，用 `$WS/build-container/tmp-glibc/deploy/deb/cortexa7t2hf-neon-vfpv4/` 下实际名字替换。
+如果 deb 文件名版本不是 `1.0-r0.0`，用 `$WS_REMOTE/build-container/tmp-glibc/deploy/deb/cortexa7t2hf-neon-vfpv4/` 下实际名字替换。
 
 然后检查板子是否可达并部署：
 
@@ -156,23 +157,23 @@ ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeou
 ```
 
 - 期望看到 `BOARD_OK`、`MP13xSIP V10 ...`、`800,480`。
-- 若不可达：不要修改网络、不要改服务器配置，也不要假装完成；把 `/tmp/lvglsharp-demo.deb` 和阶段 A 结果报告出来即可（说明板子不在本机网络）。
+- 若不可达：不要修改网络、不要改服务器配置，也不要假装完成；把 `$DEPLOY_DIR/lvglsharp-demo.deb` 和阶段 A 结果报告出来即可（说明板子不在本机网络）。
 
 可达则：
 
 ```bash
-cd /tmp/lvglsharp-scripts
-BOARD_HOST=root@10.10.2.230 ./deploy.sh /tmp/lvglsharp-demo.deb
+cd "$DEPLOY_DIR/scripts"
+BOARD_HOST=root@10.10.2.230 ./deploy.sh ../lvglsharp-demo.deb
 BOARD_HOST=root@10.10.2.230 ./verify.sh --reboot
-BOARD_HOST=root@10.10.2.230 ./capture.sh /tmp/lvglsharp-fb.png
+BOARD_HOST=root@10.10.2.230 ./capture.sh ../fb.png
 ```
 
 `verify.sh --reboot` 会重启板子并等待回来；`capture.sh` 会把 `/dev/fb0` 导出并转 PNG，输出类似
-`captured 800x480 16bpp -> /tmp/lvglsharp-fb.png (300 colors)`。
+`captured 800x480 16bpp -> ../fb.png (300 colors)`。
 
 ### 最终验收清单
 
-- [ ] `WS` 是新建干净工作区；没有修改 `/home/ubuntu/work/shuhe`，没有复用别的 sstate/tmp/编译产物；
+- [ ] `WS` 是新建干净工作区；没有修改 `$HOME/work/shuhe`，没有复用别的 sstate/tmp/编译产物；
 - [ ] `layers/meta-mp135/conf/machine/mp13xsip-v10-adc.conf` 存在；
 - [ ] `build-container/conf/local.conf` 中 `MACHINE = "mp13xsip-v10-adc"`；
 - [ ] `bitbake lvglsharp-demo` 成功，产出 `lvglsharp-demo_1.0-r0.*_armhf.deb`（约 26MB）；
@@ -185,10 +186,10 @@ BOARD_HOST=root@10.10.2.230 ./capture.sh /tmp/lvglsharp-fb.png
 | 现象 | 处理 |
 |---|---|
 | clone 后 `layers/meta-st` 只有 `stm32mp13-disco-dk/-test/-disco/stm32mp1/stm32mp1-efi`，看不到 V10/GK | 正常；那是标准 ST 层。运行 `install-layer.sh` 后 `layers/meta-mp135/conf/machine/` 才会出现 `mp13xsip-v10*`、`gk-mp135-v01*` |
-| `repo sync` 报 `Permission denied (publickey)` 但目录已有 | 检查 `test -d layers/openembedded-core/meta && test -d layers/meta-st/meta-st-stm32mp`；缺项目则重试 `repo sync`；必要时用上面的 `--repo-url=/home/ubuntu/work/shuhe/.repo/repo` 方式重新 init |
+| `repo sync` 报 `Permission denied (publickey)` 但目录已有 | 检查 `test -d layers/openembedded-core/meta && test -d layers/meta-st/meta-st-stm32mp`；缺项目则重试 `repo sync`；必要时用上面的 `--repo-url="$HOME/work/shuhe/.repo/repo"` 方式重新 init |
 | `install-layer.sh` 报 `MACHINE != expected` | 你误用了旧工作区或 GK build 目录；回到新建的 `$WS`，不要覆盖旧目录 |
-| `build.sh` 报 `dotnet not found`/`MSB1009` | 执行 `./bootstrap-dotnet.sh`，确认 `/home/ubuntu/.dotnet/dotnet --list-sdks` 有 10.x |
-| 构建缺少下载包/网络超时 | 若服务器有 `/home/ubuntu/work/shuhe/build-openstlinuxweston-stm32mp13-disco-test/downloads`，设置 `YOCTO_DL_DIR` 后删除新建的 `$WS/build-container` 重新 `install-layer.sh`；不要复用 sstate |
+| `build.sh` 报 `dotnet not found`/`MSB1009` | 执行 `./bootstrap-dotnet.sh`，确认 `$HOME/.dotnet/dotnet --list-sdks` 有 10.x |
+| 构建缺少下载包/网络超时 | 若服务器有 `$HOME/work/shuhe/build-openstlinuxweston-stm32mp13-disco-test/downloads`，设置 `YOCTO_DL_DIR` 后删除新建的 `$WS/build-container` 重新 `install-layer.sh`；不要复用 sstate |
 | `dpkg -i` 报缺 `libc6/libgcc1/libstdc++6` | 板上的 dpkg 数据库不完整但运行库存在；`deploy.sh` 已用 `dpkg -i --force-depends`，服务 active 即正常 |
 | 板上还是旧看板/登录提示 | V10 service 会自动 `ExecStartPre=-/usr/bin/v10-dashboard-stop`；确认 `/opt/lvglsharp-demo/lvglsharp-demo` 存在、`systemctl status lvglsharp-demo` 无错误、`journalctl -u lvglsharp-demo -n 50` |
 | 板子 10.10.2.230 不可达 | 板子只接在实验室局域网/串口上；不要改网卡/路由；跳过部署并报告构建产物路径 |

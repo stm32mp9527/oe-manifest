@@ -34,11 +34,14 @@ if command -v dpkg >/dev/null 2>&1; then
   fi
   [ -x /opt/lvglsharp-demo/lvglsharp-demo ] || { echo "dpkg did not install /opt/lvglsharp-demo" >&2; exit 1; }
 else
-  rm -rf /opt/lvglsharp-demo /tmp/lvglsharp-deb-x
-  mkdir -p /tmp/lvglsharp-deb-x
-  cd /tmp/lvglsharp-deb-x
+  # Board /tmp is a small tmpfs; unpack on rootfs instead.
+  rm -rf /opt/lvglsharp-demo /root/lvglsharp-deb-x
+  mkdir -p /root/lvglsharp-deb-x
+  cd /root/lvglsharp-deb-x
   ar x /root/lvglsharp-demo.deb
   tar -xf data.tar.* -C /
+  cd /
+  rm -rf /root/lvglsharp-deb-x
 fi
 rm -f /root/lvglsharp-demo.deb
 systemctl daemon-reload

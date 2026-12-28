@@ -32,7 +32,7 @@
 | 数据采集/仪表 | ADC/多路传感器 | IIO/spidev/i2c-dev | CSV/SQLite/网络 | `battery-monitor` / `network-app` |
 | 工业协议 | Modbus/CAN/串口 | libmodbus/SocketCAN/tty | 网络/PLC/数据库 | `network-app` + 协议库 |
 | 网络/云 | socket/MQTT/HTTP | 网络 | 网络/存储 | `network-app` |
-| HMI/显示 | 图片/文本/UI | Weston/SDL2/GTK/Qt | 屏幕 | `display-app` |
+| HMI/显示 | 图片/文本/UI | Weston/SDL2/GTK/Qt；.NET/LVGLSharp→`shuhe-ostl-lvglsharp` | 屏幕 | `display-app`（C）/ `shuhe-ostl-lvglsharp`（.NET） |
 | 视觉 | Camera | V4L2/libcamera/GStreamer | 屏幕/网络 | BSP camera + app |
 | 音频 | Mic/Line | ALSA/PipeWire | 播放/网络 | BSP audio + app |
 

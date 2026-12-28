@@ -1,8 +1,14 @@
-
 # 初始化 repo
 
-```bash  创建一个存放项目的目录，并进入目录
-mkdir -p ~/shuhe-test  && cd shuhe-test
+> 本文命令均使用当前目录或 `<ROOT>` / `<BUILD>` 相对路径，不依赖某台电脑的绝对路径。
+> 给 V10/GK 自研板添加 .NET 图形程序 + 开机自启，优先直接使用
+> `REPRODUCE_V10_LVGLSHARP.md` 和 `agents/skills_app/shuhe-ostl-lvglsharp/`。
+> 标准 `meta-st` 的 5 个 machine 不是我们的 V10/GK；自研板 machine 在
+> `meta-mp135`（由 LVGLSharp skill 模板提供，`install-layer.sh` 负责落地）。
+
+```bash
+# 创建一个存放项目的目录并进入
+mkdir -p ~/shuhe-test && cd ~/shuhe-test
 
 repo init -u https://github.com/stm32mp9527/oe-manifest.git \
           -b shuhe-dev \
@@ -14,83 +20,48 @@ repo sync
 # 创建 build 目录
 
 ```bash
-cd /develop/lwg/shuhe-test
+cd <ROOT>
 source layers/meta-st/scripts/envsetup.sh
 ```
 
-交互选择：
-- DISTRO → openstlinux-weston
-- MACHINE → stm32mp13-disco-test
-
-
+交互选择 `DISTRO=openstlinux-weston` 及目标 `MACHINE`。
+V10/GK 推荐直接使用 `agents/skills_app/shuhe-ostl-lvglsharp/templates/scripts/install-layer.sh`，
+它会从 skill 模板安装 `layers/meta-mp135`、`layers/meta-lvglsharp` 并准备对应的 build 目录。
 
 # 配置 local.conf
 
 ```bash
-vi build-openstlinuxweston-stm32mp13-disco-test/conf/local.conf
+vi <BUILD>/conf/local.conf
 ```
 
-在文件末尾添加：
+示例（V10 用 `mp13xsip-v10-adc`；其他 machine 请按实际名称替换）：
 
 ```bitbake
-# =========================================================================
-# MACHINE / DISTRO
-# =========================================================================
-MACHINE = "stm32mp13-disco-test"
+MACHINE = "mp13xsip-v10-adc"
 DISTRO = "openstlinux-weston"
+ACCEPT_EULA_mp13xsip-v10-adc = "1"
 
-# =========================================================================
-# 接受 ST EULA
-# =========================================================================
-ACCEPT_EULA_stm32mp13-disco-test = "1"
+# 下载缓存：相对 build 目录，或使用已有 downloads（通过 YOCTO_DL_DIR 指定）
+DL_DIR = "${TOPDIR}/../downloads"
 
-# =========================================================================
-# 下载缓存目录 通过配置指定下载缓存目录
-# =========================================================================
-DL_DIR = "/home/lwg/work/shuhe-package/distribution/downloads"
-
-
-# =========================================================================
-# 跳过版本回退检查
-# =========================================================================
 ERROR_QA:remove = "version-going-backwards"
 
-# =========================================================================
-# 从 GitHub 拉取 BSP 源码
-# =========================================================================
 STM32MP_SOURCE_SELECTION:pn-linux-stm32mp = "github"
 STM32MP_SOURCE_SELECTION:pn-optee-os-stm32mp = "github"
 STM32MP_SOURCE_SELECTION:pn-tf-a-stm32mp = "github"
 STM32MP_SOURCE_SELECTION:pn-u-boot-stm32mp = "github"
 
 IMAGE_INSTALL:append = " dropbear dpkg lrzsz kernel-modules fbset"
-
-TF_A_CONFIG[optee-emmc] = "\
-    ${STM32MP_DT_FILES_EMMC},\
-    ${TF_A_CONFIG_OPTS_optee} ${TF_A_CONFIG_OPTS_EXTDT} ${TF_A_CONFIG_OPTS_features} ${TF_A_CONFIG_OPTS_fwupdate} STM32MP_EMMC=1 STM32MP_EMMC_BOOT=1,\
-    ${TF_A_CONFIG_BASENAME_BIN},\
-    ${TF_A_CONFIG_MAKE_TARGET},\
-    ${TF_A_CONFIG_DEPLOY_FTYPE} ${TF_A_CONFIG_DEPLOY_EXTRA},\
-    ${EXTDT_SUFFIX_EMMC}"
-
-
-
-
-
 ```
 
 # 编译
 
 ```bash
-cd /develop/lwg/shuhe-test/build-openstlinuxweston-stm32mp13-disco-test
+cd <BUILD>
 bitbake shuhe-test-image-core
 ```
 
-产物位置：
-
-```
-build-openstlinuxweston-stm32mp13-disco-test/tmp-glibc/deploy/images/stm32mp13-disco-test/
-```
+产物位置：`<BUILD>/tmp-glibc/deploy/images/<MACHINE>/`。
 
 # 常用命令
 
@@ -109,30 +80,29 @@ bitbake -e linux-stm32mp | grep ^SRCREV     # 查看实际使用的 SRCREV
 mkdir project && cd project
 repo init -u https://github.com/stm32mp9527/oe-manifest.git -b shuhe-dev
 repo sync
-source layers/meta-st/scripts/envsetup.sh   # 选 DISTRO + MACHINE
-# 按上方说明修正 bblayers.conf 和 local.conf
+sh .repo/manifests/agents/setup.sh
+# V10/GK：按 skill 的 install-layer.sh 准备 meta-mp135 + meta-lvglsharp + build 目录
+# 其他 machine：source layers/meta-st/scripts/envsetup.sh 后按上方说明配置 local.conf
 bitbake shuhe-test-image-core
 ```
 
-所有定制文件已推送至 GitHub，无需任何手工复制。
+所有定制文件已推送至 GitHub，无需手工复制。
 
-
+---
 
 # Agent Skills（全部集中在 `agents/`）
 > 从干净 clone 完整复现 V10 LVGLSharp 演示的 AI 操作单：`REPRODUCE_V10_LVGLSHARP.md`（可直接把该文件交给智能体）。
 
-
-`repo sync` 后，所有 AI skills 位于 `.repo/manifests/agents/`（不再有根 `skill/`、`skill-app/`、`skill-mp2/`）：
+`repo sync` 后，所有 AI skills 位于 `.repo/manifests/agents/`：
 
 ```bash
-sh .repo/manifests/agents/setup.sh   # 注册 agents/skills_*/* 到 ~/.config/opencode/skills/
+sh .repo/manifests/agents/setup.sh   # 注册 agents/skills_*/* 到 ~/.config/opencode/skills/ 等
 ```
 
-| Skill | 用途 |
+| Skill（相对 `.repo/manifests/agents/`） | 用途 |
 |---|---|
-| `skills_core/shuhe-ostl-deploy` | OpenSTLinux/MP13 部署、构建、板卡适配 |
-| `skills_core/shuhe-ostl-build` | 新工作区全量编译 |
-| `skills_core/shuhe-gk-mp135-fastboot` | GK MP135 fastboot/Logo/板测 |
+| `skills_core/shuhe-ostl-deploy` | OpenSTLinux/MP13 部署、板卡适配 |
+| `skills_core/shuhe-gk-mp135-fastboot` | GK MP135 fastboot/Logo/板测（实验室记录） |
 | `skills_app/shuhe-ostl-app` | 上层 C 应用开发 |
 | `skills_app/shuhe-ostl-lvglsharp` | **LVGLSharp .NET 10 图形程序 + 开机自启（含完整 layer/离线 NuGet/脚本）** |
 | `skills_mp2/shuhe-ostl-mp2` | STM32MP2 |
@@ -142,18 +112,17 @@ sh .repo/manifests/agents/setup.sh   # 注册 agents/skills_*/* 到 ~/.config/op
 ```bash
 cd .repo/manifests/agents/skills_app/shuhe-ostl-lvglsharp/templates/scripts
 ./bootstrap-dotnet.sh      # 构建机 .NET 10 SDK（已有则跳过）
-./install-layer.sh         # 安装 templates/meta-lvglsharp 到 <ROOT>/layers 并加入 bblayers.conf
+./install-layer.sh         # 安装模板 layer 到 <ROOT>/layers 并加入 bblayers.conf
 ./build.sh                 # bitbake lvglsharp-demo（--image 可同时编 shuhe-test-image-core）
-./deploy.sh                # 上传 bitbake 产出的 .deb 到板子并 enable/restart systemd service
+./deploy.sh                # 在能 ssh 板子的机器执行：上传 .deb 并 enable/restart
 ./verify.sh --reboot       # 重启后检查自启、进程、journal、fb0
-./capture.sh /tmp/fb.png   # 读取 /dev/fb0 转 PNG 目视确认界面
+./capture.sh ./fb0.png     # 读取 /dev/fb0 转 PNG 目视确认界面
 ```
 
 当前实测板：MP13xSIP V10（`MACHINE=mp13xsip-v10-adc`，构建目录 `build-container`，
-`BOARD_HOST=root@10.10.2.230`，800×480 RGB565，串口 `root@mp13xsip-v10`）。
+800×480 RGB565；换板时用 `BOARD_HOST=root@<板子IP>` 覆盖默认地址）。
 GK MP135 是另一块板（`MACHINE=gk-mp135-v01-opteemin`，共用 `build-openstlinuxweston-stm32mp13-disco-test`，
 未上板验证；用 `BOARD_KIND=gk-mp135` 切换，不要混用 `build-container`）。
 自建板级层是 `layers/meta-mp135` 多板层；干净 `oe-manifest` clone 里没有它（只有标准 ST 5 个 machine），
 但本 skill 的 `templates/meta-mp135/` 自带快照，`install-layer.sh` 会自动安装到 `layers/meta-mp135` 并创建
-`build-container` 配置，因此从 git clone 后可直接复现 V10 构建（V10 machine `mp13xsip-v10-adc`；
-GK machine `gk-mp135-v01-opteemin`，未上板验证）。详细坑点/原理见该 skill 的 `SKILL.md`。
+`build-container` 配置，因此从 git clone 后可直接复现 V10 构建。详细说明见该 skill 的 `SKILL.md`。

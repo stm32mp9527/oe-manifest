@@ -15,11 +15,13 @@
    的目录。找不到就问我路径；不要让我安装工具链。
 2. 读完整 AI 手册（不是给我看的）：
    ```text
-   <ROOT>/layers/meta-st/meta-st-openstlinux/docs/shuhe-skill-app/SKILL.md
-   <ROOT>/layers/meta-st/meta-st-openstlinux/docs/shuhe-skill-app/APP_MAP.md
+   <ROOT>/.repo/manifests/agents/skills_app/shuhe-ostl-app/SKILL.md
+   <ROOT>/.repo/manifests/agents/skills_app/shuhe-ostl-app/APP_MAP.md
    ```
-3. 只做上层 app；**不要改 kernel / u-boot / TF-A / OP-TEE / DTS / pinctrl / 分区**。
+3. 只做上层 C/SDL2 等 app；**不要改 kernel / u-boot / TF-A / OP-TEE / DTS / pinctrl / 分区**。
    这些底层需求转 `shuhe-ostl-deploy`。
+   如果客户要的是 **.NET 10 + LVGLSharp** 全屏图形程序 + 开机自启，改读
+   `<ROOT>/.repo/manifests/agents/skills_app/shuhe-ostl-lvglsharp/SKILL.md`（不要套 C 模板）。
 4. 自动创建 `meta-customer-app`、app recipe、systemd service，编译、部署、验证。
 5. 最后告诉我：**app 源码在哪、我改完以后怎么让你重建**。不要让我手写 Makefile。
 6. 如果项目还没同步，按下面的流程处理；不要让我学 Yocto 命令。
@@ -32,7 +34,7 @@ repo init -u https://github.com/stm32mp9527/oe-manifest.git -b shuhe-dev -m defa
 repo sync -j8
 ```
 
-sync 完再读 app skill。
+sync 完执行 `sh .repo/manifests/agents/setup.sh` 再读对应 skill。
 
 ---
 
@@ -106,8 +108,9 @@ sync 完再读 app skill。
 - CAN/RS485/编码器/PWM/ADC：先确认内核已经暴露 `can0`/`/dev/ttySTM*`/
   `/sys/bus/counter`/`/sys/class/pwm`/IIO；没有就转 BSP。
 - 需要新驱动、DTS、pinctrl、实时补丁：转 `shuhe-ostl-deploy`。
-- 如果 `<BUILD>` 路径含 `-test`：先问我逐项批准，或新建独立 app build；
-  不要默认改 protected 的 test 构建。
+- 已有构建目录（V10=`build-container`、GK=`build-openstlinuxweston-stm32mp13-disco-test`）
+  未经我逐项批准不要改 `local.conf`/`bblayers.conf`；优先新建独立 app build。
+- `.NET 10 + LVGLSharp` 图形程序 + 开机自启 → 转 `shuhe-ostl-lvglsharp`。
 
 ---
 

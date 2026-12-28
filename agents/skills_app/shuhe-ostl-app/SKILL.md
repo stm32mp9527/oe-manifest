@@ -15,6 +15,7 @@ description: |
 > 本 skill 是 `shuhe-ostl-deploy`（MP1 BSP/部署手册）的 **companion**：
 > - 部署、镜像、烧录、kernel/uboot/dts、引脚、显示驱动、网络驱动 → `shuhe-ostl-deploy`
 > - 只写 app、生成 app recipe、打包、部署、开机自启 → 本 skill
+> - `.NET 10 + LVGLSharp` 图形程序（直写 `/dev/fb0`）+ 开机自启 → `shuhe-ostl-lvglsharp`
 > - STM32MP2/257F-DK → `shuhe-ostl-mp2`
 
 ## 0. 铁律（每次会话先读）
@@ -32,9 +33,9 @@ description: |
 6. **必须验证**：`bitbake` 通过 + 目标机服务启动 + 实际网络/显示效果；
    不能只说“应该可以”。
 7. **不把 app 放 `tmp-glibc/work`**：那是临时目录；永久源码放 `meta-customer-app`。
-8. **test 构建门禁**：如果 `<BUILD>` 路径含 `-test`，先向客户说明并取得逐项批准；
-   优先新建/复制一个独立的 app build 目录。不得默认对 `*-test` 执行
-   `bitbake-layers add-layer` 或改 `local.conf`。需要改 BSP 时转 `shuhe-ostl-deploy`。
+8. **现有构建目录门禁**：不要默认修改已有构建目录（V10=`build-container`、GK=`build-openstlinuxweston-stm32mp13-disco-test`）
+   的 `local.conf`/`bblayers.conf`；优先新建独立 app build，或先向客户说明并取得逐项批准。
+   需要改 BSP 时转 `shuhe-ostl-deploy`。
 
 ## 1. 和现有 skill 的分工
 
@@ -42,7 +43,8 @@ description: |
 |------|--------------|
 | 新电脑部署、repo sync、envsetup、bitbake 镜像、烧录 | `shuhe-ostl-deploy` |
 | 改 dts/pinctrl、加外设、改 kernel/uboot/内存/分区 | `shuhe-ostl-deploy` |
-| 写一个 app，访问网络/屏幕，开机自启 | **本 skill** |
+| 写一个 C/SDL2 app，访问网络/屏幕，开机自启 | **本 skill** |
+| STM32MP13 的 .NET 10 + LVGLSharp 图形程序 + 开机自启 | `shuhe-ostl-lvglsharp` |
 | STM32MP257F-DK / MP2 | `shuhe-ostl-mp2` |
 
 如果客户一句话里既有 BSP 又有 app：先拆成两部分，BSP 部分交给 `shuhe-ostl-deploy`，
@@ -56,7 +58,7 @@ app 部分用本 skill。
 pwd
 find . -maxdepth 5 -type d -name meta-st-stm32mp 2>/dev/null
 find .. -maxdepth 5 -type d -name meta-st-stm32mp 2>/dev/null
-ls -d build-*stm32mp13-* 2>/dev/null
+ls -d build-* 2>/dev/null
 find . -maxdepth 5 -type d -path '*/tmp-glibc/deploy/images/*' 2>/dev/null | head
 ```
 
@@ -262,7 +264,7 @@ bitbake <image>
 
 - 只编 app：`bitbake <app>`。
 - 要进镜像/开机自启：`bitbake <image>`（或增量部署，见 §7）。
-- 首次构建 `st-image-weston` 会久一点；SDL2 通常已包含。之后走 sstate 增量。
+- 首次构建 `st-image-weston` 会久一点；SDL2 通常已包含。之后利用本 build 自己的 sstate 增量。
 
 ### 4.5 告诉客户源码在哪
 
@@ -534,12 +536,12 @@ DEB=$(ls -t <BUILD>/tmp-glibc/deploy/deb/"$ARCH"/<app>_*.deb | head -1)
 echo "$DEB"
 
 # 3) 解包
-rm -rf /tmp/app-root && mkdir -p /tmp/app-root
-dpkg-deb -x "$DEB" /tmp/app-root
+APP_ROOT="$(mktemp -d)"
+dpkg-deb -x "$DEB" "$APP_ROOT"
 
 # 4) 拷二进制/service（显示 app 还有 customer-display.sh）
-scp /tmp/app-root/usr/bin/<app>* root@<board-ip>:/usr/bin/
-scp /tmp/app-root/usr/lib/systemd/system/<app>.service root@<board-ip>:/etc/systemd/system/
+scp "$APP_ROOT"/usr/bin/<app>* root@<board-ip>:/usr/bin/
+scp "$APP_ROOT"/usr/lib/systemd/system/<app>.service root@<board-ip>:/etc/systemd/system/
 
 # 5) 启服务
 ssh root@<board-ip> 'systemctl daemon-reload && systemctl enable --now <app>'
@@ -549,7 +551,7 @@ ssh root@<board-ip> 'systemctl status <app>'
 - 需要 `dropbear`/`openssh`；MP1 镜像默认有 dropbear。
 - 拷 service 只在第一次或 service 改动时；之后只拷二进制 + restart。
 - **必须 `systemctl reboot` 后再测一次**，确认是开机自启，不是 `enable --now` 的假象。
-- 如果 app 有资源文件（图片/配置），从 `/tmp/app-root` 对应路径一起拷。
+- 如果 app 有资源文件（图片/配置），从 `"$APP_ROOT"` 对应路径一起拷。
 
 ### 7.2 无 SSH
 
@@ -593,21 +595,19 @@ ssh root@<board-ip> 'systemctl status <app>'
 | demo launcher 覆盖客户画面 | `/etc/default/demo-launcher` 设 `DEFAULT_DEMO_APPLICATION=/bin/true`，或删除 `/usr/local/weston-start-at-startup/start_up_demo_launcher.sh` |
 | 找不到编出来的二进制 | 镜像有 `rm_work`；用 `tmp-glibc/deploy/deb/<arch>/<app>_*.deb`，不要找 work/image |
 | 显示花屏/无信号 | 这是 BSP/显示驱动问题，转 `shuhe-ostl-deploy`，不要改 app 硬扛 |
-| 构建很慢 | 首次构建 Weston/依赖；后续 sstate；只 `bitbake <app>` 增量 |
+| 构建很慢 | 首次构建 Weston/依赖；后续用本 build 的 sstate；只 `bitbake <app>` 增量 |
 | 客户要改分辨率/接新屏 | 转 `shuhe-ostl-deploy`（DTS/显示驱动），app 只做适配 |
 
-## 10. Docker / 虚拟机交付
+## 10. 交付方式
 
-见 `DOCKER_VM.md`。要点：
-
-- 虚拟机/容器里已经有完整 Yocto 构建树和预编译镜像；**不要重新 envsetup/全量构建**。
-- 客户只需要说需求；AI 用本 skill 创建 app layer，`bitbake <app>`，部署。
-- 首次演示前预构建 `st-image-weston`（GUI，已含 SDL2）或 `shuhe-test-image-core`
-  （网络，已有 networkd+DHCP），并烧好板子；现场只迭代 app。
+- 主交付：在 Linux 服务器/PC 上 `repo sync`，AI 用本 skill 创建 app layer、`bitbake <app>`、部署。
+- 没有 Linux 环境、需要隔离或展会演示时，才考虑 VM/Docker：用 volume 挂载 Yocto 树
+  （几十 GB，不适合打进镜像层），沿用已有构建树，不要重新 envsetup/全量构建。
+- 首次演示前预构建并烧好基础镜像（GUI 用 `st-image-weston`，网络用 `shuhe-test-image-core`；
+  V10/GK 的镜像由 `meta-mp135` 层提供，用 LVGLSharp skill 的 `install-layer.sh` 落地）。
 - GUI 演示要禁用 `st-image-weston` 的 demo launcher，避免覆盖客户画面。
-- 容器建议用 volume 挂载 Yocto 树（几十 GB，不适合打进镜像层）。
-- 如果只有 `*-test` 构建树，先确认客户允许在该构建上加 app layer；否则新建独立
-  app build 目录，不要动 test 资产。
+- 已有构建目录（V10=`build-container`、GK=`build-openstlinuxweston-stm32mp13-disco-test`）未经批准不要加 layer
+  或改 `local.conf`；优先新建独立 app build。
 
 ## 11. 模板索引
 
@@ -617,6 +617,7 @@ ssh root@<board-ip> 'systemctl status <app>'
 - `templates/battery-monitor/` —— 电池/传感器 C + recipe + service（sysfs/IIO/hwmon）
 - `templates/display-app/` —— SDL2 全屏 C + Wayland wrapper + recipe + service
 - `APP_MAP.md` —— app 类型/依赖/验证/镜像能力矩阵
-- `README.md` —— 文件清单与 stub 安装
-- `DOCKER_VM.md` —— Docker/VM 交付与演示流程
-- `TEST_RESULTS.md` —— 已做/未做的测试范围（编译、.deb、MP1/MP2 边界）
+- `CUSTOMER_PROMPT.md` —— 客户/同事入口提示词
+- `README.md` —— 文件清单、安装注册与维护纪律
+- 需要 `.NET 10 + LVGLSharp` 图形程序 + 开机自启 → 转
+  `.repo/manifests/agents/skills_app/shuhe-ostl-lvglsharp/SKILL.md`

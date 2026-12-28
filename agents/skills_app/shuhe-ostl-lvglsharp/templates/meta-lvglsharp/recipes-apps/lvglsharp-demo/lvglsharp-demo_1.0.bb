@@ -16,7 +16,7 @@ B = "${WORKDIR}/publish"
 
 # Host .NET 10 SDK used only at build time to publish the self-contained app.
 # Can be overridden in local.conf: LVGLSHARP_DOTNET = "/path/to/dotnet"
-LVGLSHARP_DOTNET ?= "${@os.path.join(os.environ.get('DOTNET_ROOT', '/home/ubuntu/.dotnet'), 'dotnet')}"
+LVGLSHARP_DOTNET ?= "${@os.path.join(os.environ.get('DOTNET_ROOT') or os.path.join(os.environ.get('HOME', ''), '.dotnet'), 'dotnet')}"
 
 inherit systemd
 SYSTEMD_SERVICE:${PN} = "lvglsharp-demo.service"

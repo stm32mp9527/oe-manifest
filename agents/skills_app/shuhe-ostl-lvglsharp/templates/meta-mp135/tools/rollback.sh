@@ -4,15 +4,16 @@
 # 用法：
 #   tools/rollback.sh [备份目录]
 #
-# 备份目录默认：/home/lanyang/work/shuhe/backup-pre-multiboard-20261111
+# 备份目录默认：<ROOT>/backup-pre-multiboard-20261111（可用参数指定）
 # 备份内容：meta-st 的两个 machine conf、build/conf/{local,bblayers}.conf、
 #           自研 DTS、当前内核 .config、git HEAD/状态。
 set -euo pipefail
 
-BK="${1:-/home/lanyang/work/shuhe/backup-pre-multiboard-20261111}"
-ROOT="${SHUHE_ROOT:-/home/lanyang/work/shuhe}"
+ROOT="${SHUHE_ROOT:-$(cd "$(dirname "$0")/../../.." && pwd)}"
+BK="${1:-$ROOT/backup-pre-multiboard-20261111}"
+BUILD_DIR="${BUILD_DIR:-$ROOT/build-container}"
 L="$ROOT/layers/meta-st/meta-st-stm32mp/conf/machine"
-B="$ROOT/build-openstlinuxweston-stm32mp13-disco-test/conf"
+B="$BUILD_DIR/conf"
 
 [ -d "$BK" ] || { echo "备份目录不存在：$BK" >&2; exit 1; }
 

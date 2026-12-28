@@ -11,9 +11,8 @@
 |------|------|
 | `SKILL.md` | 主手册：环境识别、需求 intake、app layer、网络/显示模板、部署、排错 |
 | `APP_MAP.md` | app 类型/镜像能力/依赖/验证矩阵 |
-| `README.md` | 本文件：使用方式、stub 安装、维护纪律 |
-| `DOCKER_VM.md` | Docker/虚拟机交付、预编译镜像、展会演示流程 |
-| `TEST_RESULTS.md` | 已做/未做的测试范围（编译、.deb、MP1/MP2 边界） |
+| `CUSTOMER_PROMPT.md` | 客户/同事入口提示词 |
+| `README.md` | 本文件：使用方式、维护纪律 |
 | `templates/README.md` | 模板选择/泛化/无匹配领域时生成新骨架 |
 | `templates/layer.conf` | `meta-customer-app` 的 layer.conf |
 | `templates/network-app/` | TCP server C + recipe + systemd service |
@@ -23,48 +22,44 @@
 ## 与现有 skill 的关系
 
 - `shuhe-ostl-deploy`：部署、镜像、烧录、kernel/uboot/dts、引脚、显示驱动、网络驱动。
-- `shuhe-ostl-app`（本目录）：只写 app、生成 recipe、打包、部署、开机自启。
+- `shuhe-ostl-app`（本目录）：只写 C/SDL2 等上层 app、生成 recipe、打包、部署、开机自启。
+- `shuhe-ostl-lvglsharp`：**STM32MP13 的 .NET 10 + LVGLSharp 图形程序（直写 `/dev/fb0`）+ systemd 自启**；
+  遇到 `.NET`/`LVGLSharp`/framebuffer GUI 需求直接走该 skill，不要套本目录的 C 模板。
 - `shuhe-ostl-mp2`：STM32MP257F-DK/MP2；本 skill 面向 MP1。
 
 客户需求里只要出现“改 dts/驱动/分辨率/网口 PHY/分区”，就转 `shuhe-ostl-deploy`。
 
 ## AI 使用方式
 
-> **test 构建门禁**：如果 `<BUILD>` 路径含 `-test`，先取得客户逐项批准，或新建
-> 独立 app build；不要默认对 protected 的 test 构建执行 `bitbake-layers add-layer`
-> 或改 `local.conf`。
+> **现有构建目录门禁**：不要默认改已有构建目录（V10=`build-container`、GK=`build-openstlinuxweston-stm32mp13-disco-test`）
+> 的 `local.conf`/`bblayers.conf`；优先新建独立 app build，或先取得明确批准。
+> 标准 `-test` 不是我们的板子。
 
-1. 找到 `<ROOT>`/`<BUILD>`/`<DEPLOY>`，确认镜像能力（core / weston）。
+1. 找到 `<ROOT>`/`<BUILD>`/`<DEPLOY>`，确认镜像能力（core / weston）和 `MACHINE`。
 2. 问清 app 需求（网络协议/显示内容/自启/板子 IP）。
 3. 复制 `templates/` 到 `<ROOT>/meta-customer-app/`，按需求改。
 4. `bitbake-layers add-layer`，`IMAGE_INSTALL:append`，`bitbake <app>`/`bitbake <image>`。
 5. 部署/重启/验证；告诉客户源码路径和重建命令。
 
-## Stub 安装
+## 安装注册（相对工作区根目录）
 
-完整手册随 `meta-st-openstlinux` 层分发；agent 入口是 `oe-manifest` 的
-`skill-app/` stub。
+在 `<ROOT>` 下执行：
 
 ```bash
-git clone -b shuhe-dev --depth 1 https://github.com/stm32mp9527/oe-manifest.git /tmp/om
-mkdir -p ~/.config/opencode/skills
-cp -r /tmp/om/skill-app ~/.config/opencode/skills/shuhe-ostl-app
-
-# OpenClaw:
-# mkdir -p ~/.openclaw/skills
-# cp -r /tmp/om/skill-app ~/.openclaw/skills/shuhe-ostl-app
+sh .repo/manifests/agents/setup.sh
 ```
+
+该脚本会扫描 `.repo/manifests/agents/skills_*/*/` 并软链接到用户 agent skills 目录
+（`~/.config/opencode/skills/`、`~/.claude/skills/`、`~/.openclaw/skills/`）；
+无需复制任何 `skill-*` 目录。
 
 ## 维护纪律
 
-- 主手册只改本目录（唯一真相源）；stub 只维护入口。
+- 主手册只改本目录（唯一真相源），路径相对工作区根目录 `<ROOT>`，不写死个人绝对路径。
 - 模板改动必须在 Yocto 环境实际 build 过（至少 C 编译 + recipe parse）。
-- 不要在手册里写死 `/home/xxx`；用 `<ROOT>`/`<BUILD>`/`<DEPLOY>`。
 - 不把 app 模板塞进 BSP skill；BSP 与 app 分开，避免客户误改底层。
 
-## 交付方式（repo 为主，VM 可选）
+## 客户入口
 
-- 主交付：客户在 Linux 服务器/PC 上 `repo sync` + 本 skill；**不需要虚拟机**。
-- 可选：没有 Linux 环境、需要隔离或展会演示时，才用 VM/Docker。
-- 统一客户入口（在项目内）：
-  `../../../meta-st-stm32mp/docs/shuhe-skill/CUSTOMER_PROMPT.md`
+`CUSTOMER_PROMPT.md`（同目录）；如需从 BSP 入口进入，统一入口为
+`.repo/manifests/agents/skills_core/shuhe-ostl-deploy/CUSTOMER_PROMPT.md`。
