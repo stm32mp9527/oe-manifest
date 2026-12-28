@@ -9,3 +9,20 @@ See the wiki user guide for more information: https://wiki.st.com/stm32mpu/wiki/
 All AI skills are centralized under [`agents/`](agents/README.md) (install with
 `sh .repo/manifests/agents/setup.sh`). See [`Howto_cn.md`](Howto_cn.md) for the
 LVGLSharp .NET 10 graphics app + systemd autostart example on STM32MP13.
+
+## 从 clone 复现 V10 LVGLSharp demo
+
+```bash
+repo init -u https://github.com/stm32mp9527/oe-manifest.git -b shuhe-dev -m default.xml
+repo sync -j8
+sh .repo/manifests/agents/setup.sh
+cd .repo/manifests/agents/skills_app/shuhe-ostl-lvglsharp/templates/scripts
+./install-layer.sh    # 自动从 skill 模板安装 layers/meta-mp135 + meta-lvglsharp，创建 build-container
+./build.sh            # 可选复用缓存：export YOCTO_DL_DIR=... YOCTO_SSTATE_DIR=...
+# 在能 ssh 到板子的机器上：./deploy.sh /path/to/lvglsharp-demo_*.deb && ./verify.sh --reboot && ./capture.sh
+```
+
+标准 `meta-st` 只有 `stm32mp13-disco-dk`/`stm32mp13-disco-test`/`stm32mp13-disco`/`stm32mp1`/`stm32mp1-efi`，
+我们的板子（V10=`mp13xsip-v10-adc`，GK=`gk-mp135-v01-opteemin`）在 skill 模板的 `meta-mp135/` 里，
+`install-layer.sh` 会把它安装到 `layers/meta-mp135`。详见 `agents/README.md` 与
+`agents/skills_app/shuhe-ostl-lvglsharp/SKILL.md`。

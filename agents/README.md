@@ -28,3 +28,29 @@ sh .repo/manifests/agents/setup.sh
 
 `setup.sh` 会扫描 `agents/skills_*/*/` 并为每个 skill 在 `~/.config/opencode/skills/<name>`
 建立软链接（旧的非软链接目录自动备份到 `~/.config/opencode/skill-backups/`）。
+
+## 板型配置在哪里？（重要，别找错）
+
+干净 `repo sync` 后 `layers/meta-st` 里只有 5 个标准 ST machine：
+`stm32mp13-disco-dk`、`stm32mp13-disco-test`、`stm32mp13-disco`、`stm32mp1`、`stm32mp1-efi`。
+**它们都不是我们的 MP13xSIP V10 / GK_MP135 V01**（`-dk` / `-test` 是历史/标准配置，保留但不再用于自研板）。
+我们的机器在自建层 `meta-mp135` 里，随本仓库的 LVGLSharp skill 模板分发：
+
+- `.repo/manifests/agents/skills_app/shuhe-ostl-lvglsharp/templates/meta-mp135/conf/machine/`
+  - V10：`mp13xsip-v10.conf` / `mp13xsip-v10-adc.conf`（实际构建用 `mp13xsip-v10-adc`）
+  - GK：`gk-mp135-v01.conf` / `gk-mp135-v01-opteemin.conf`（实际构建用 `gk-mp135-v01-opteemin`）
+- 在干净 clone 里运行一次 skill 安装脚本，即可把自建层落到 `layers/meta-mp135` 并生成 build 配置：
+
+```bash
+sh .repo/manifests/agents/setup.sh
+cd .repo/manifests/agents/skills_app/shuhe-ostl-lvglsharp/templates/scripts
+./install-layer.sh          # 默认 V10：layers/meta-mp135 + layers/meta-lvglsharp + build-container
+# GK（暂未上板验证）：BOARD_KIND=gk-mp135 ./install-layer.sh
+./build.sh                  # bitbake lvglsharp-demo -> build-container/tmp-glibc/deploy/deb/.../*.deb
+```
+
+之后 `layers/meta-mp135/conf/machine/` 里就能看到 `mp13xsip-v10-adc` / `gk-mp135-v01-opteemin`；
+`build-container/conf/local.conf` 的 `MACHINE = "mp13xsip-v10-adc"`。
+（`meta-mp135` 不在 `default.xml` 里，所以不做 `install-layer.sh` 直接看 `layers/` 会看不到我们的 machine，
+只能看到标准 5 个；这是之前同事复现不出来的原因。）
+
