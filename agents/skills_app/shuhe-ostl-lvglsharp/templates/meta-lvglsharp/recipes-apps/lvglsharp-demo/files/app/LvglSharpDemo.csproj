@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <UseLVGLSharpForms>true</UseLVGLSharpForms>
+    <AssemblyName>lvglsharp-demo</AssemblyName>
+    <RootNamespace>LvglSharpDemo</RootNamespace>
+    <Version>1.0.0</Version>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+  </PropertyGroup>
+  <ItemGroup>
+    <Content Include="assets/fonts/NotoSansSC-Regular.otf">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+    </Content>
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="LVGLSharp.Forms" Version="9.5.1" />
+    <PackageReference Include="LVGLSharp.Runtime.Linux" Version="9.5.1" />
+    <PackageReference Include="LVGLSharp.Native" Version="9.5.1" />
+  </ItemGroup>
+</Project>

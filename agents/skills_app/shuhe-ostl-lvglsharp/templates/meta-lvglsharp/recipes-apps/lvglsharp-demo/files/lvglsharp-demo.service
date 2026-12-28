@@ -1,0 +1,19 @@
+[Unit]
+Description=LVGLSharp .NET graphical demo (framebuffer)
+After=local-fs.target systemd-udev-trigger.service systemd-tmpfiles-setup.service
+Conflicts=getty@tty1.service
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/lvglsharp-demo
+Environment=LVGLSHARP_LINUX_HOST=fb
+Environment=TMPDIR=/var/tmp
+Environment=DOTNET_ROOT=/opt/lvglsharp-demo
+ExecStart=/opt/lvglsharp-demo/lvglsharp-demo
+Restart=always
+RestartSec=2
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

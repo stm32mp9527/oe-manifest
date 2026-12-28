@@ -1,0 +1,23 @@
+diff --git a/src/LVGLSharp.Core/SixLaborsFontManager.cs b/src/LVGLSharp.Core/SixLaborsFontManager.cs
+index ca82f7b..0a0b9d7 100644
+--- a/src/LVGLSharp.Core/SixLaborsFontManager.cs
++++ b/src/LVGLSharp.Core/SixLaborsFontManager.cs
+@@ -234,13 +234,15 @@ namespace LVGLSharp
+ 
+                 string characterToDraw = char.ConvertFromUtf32((int)unicodeCodePoint);
+                 using var image = new Image<A8>(manager._configuration, dsc->box_w, dsc->box_h);
+-                image.Mutate(x => x.DrawText(new RichTextOptions(slFont)
++                var layoutOptions = new RichTextOptions(slFont)
+                 {
+-                    Origin = new PointF(-cacheItem.Bounds.Left, -cacheItem.Bounds.Top),
+                     HorizontalAlignment = HorizontalAlignment.Left,
+                     VerticalAlignment = VerticalAlignment.Top,
+                     Dpi = manager._dpi
+-                }, characterToDraw, Color.Black));
++                };
++                var inkBounds = TextMeasurer.MeasureBounds(characterToDraw, layoutOptions);
++                layoutOptions.Origin = new PointF(-inkBounds.X, -inkBounds.Y);
++                image.Mutate(x => x.DrawText(layoutOptions, characterToDraw, Color.Black));
+ 
+                 if (draw_buf == null || draw_buf->data == null)
+                 {
