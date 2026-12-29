@@ -26,6 +26,8 @@ fi
 ssh $SSH_OPTS "$BOARD_HOST" '
 set -e
 systemctl stop lvglsharp-demo.service 2>/dev/null || true
+# Remove obsolete .NET 8 direct-fb demo from older V10 rootfs images.
+rm -rf /root/dotnet-demo /root/dotnet-demo-play.sh
 if command -v dpkg >/dev/null 2>&1; then
   # Some lab rootfs have libstdc++ runtime files but an incomplete dpkg status DB;
   # --force-depends keeps dpkg from leaving the package unconfigured in that case.

@@ -64,12 +64,8 @@ Fast-boot iteration 2 (demoopt4):
   since FlashLayout keeps u-boot-env row = none.
 
 .NET demo button (demoopt6):
-- Dashboard adds top-right button `06  .NET DEMO` (key 6 / control cmd
-  `dotnet`). It calls `files/root/dotnet-demo-play.sh`, which runs the .NET 8
-  direct-framebuffer demo for 20 s over the blocked dashboard process at
-  30 fps (respects /etc/v10-panel-flip for Y/X flip; 7" only Y flip, stride
-  1664 per-row, FBIO_WAITFORVSYNC single write), then returns and dashboard
-  redraws immediately. Runtime files live in /root/dotnet-demo (built from
-  recipes-apps/v10-dotnet-demo sources, ReadyToRun+trim).
+- 旧 .NET 8 演示（`/root/dotnet-demo`、`/root/dotnet-demo-play.sh`、`v10-dotnet-demo` 配方源）
+  已移除；V10 的 .NET 演示改为 `meta-lvglsharp` 的 .NET 10 + LVGLSharp，开机由
+  `lvglsharp-demo.service` 直接启动并停止旧 dashboard。
 - Thermal trips raised further: kernel.dts cpu_alert 120000 / cpu_crit 125000
   (MP135 max junction 125 C); 7in/5in bootfs DTB updated separately.

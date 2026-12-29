@@ -68,6 +68,10 @@ sh .repo/manifests/agents/setup.sh   # 把 agents/skills_*/* 注册到 ~/.config
 - 板子只有 256MB RAM：8.1MB 全量字体会被 11 个字号各拷贝一份导致 OOM/thrash；必须用 46KB 子集字体。
 - 离线 NuGet feed 中 `lvglsharp.core.9.5.1.nupkg` 已打字体 Y 原点补丁；不要覆盖为原版。
 - V10 旧 `mp13-dashboard` 由 unit 的 `ExecStartPre=-/usr/bin/v10-dashboard-stop` 关闭。
+- 输入：自动从 `/proc/bus/input/devices` 选择 pointer 设备（V10 为 `event1` Logitech USB mouse，`event0` 是 gpio-keys），
+  LVGL sys layer 显示可见光标；界面有 `SEND EVENT` 与 `退出 EXIT` 按钮，退出清屏并保持停止，重启后仍直接进入 .NET 10。
+- 旧 .NET 8 demo（`/root/dotnet-demo*`、`v10-dotnet-demo`、旧 dashboard `.NET DEMO` 按钮）已从模板移除；
+  image bbappend 与 `deploy.sh` 会清理旧 rootfs/板端残留。
 - 离线 feed 中的 `lvglsharp.core.9.5.1.nupkg` 是在 **9.5.1 原源码 commit fd0a904（tag v9.5.1.0）**
   上打字体补丁后重编的（与 9.5.1 Interop ABI 一致）。用 master 源码重编 Core 曾导致运行 10–60s
   随机 `status=4/ILL`/`11/SEGV`（native 内存被写坏），已定位并修复；重编 Core 必须用 9.5.1 源码。

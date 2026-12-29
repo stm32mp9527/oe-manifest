@@ -35,6 +35,7 @@ public sealed class MainForm : Form
     private readonly Label _liveLabel = new();
     private readonly Label _clickLabel = new();
     private readonly Button _pingButton = new();
+    private readonly Button _exitButton = new();
     private readonly Panel _headerAccent = new();
     private readonly Panel _liveDot = new();
     private readonly Dictionary<Control, float> _fontSizes = new();
@@ -136,14 +137,23 @@ public sealed class MainForm : Form
         AddCard(40, footY, 1200, 112, "FRAMEBUFFER GRAPHICS | LVGLSharp.Forms + LVGL", ColMagenta);
         AddLabel("Rendered by LVGL on /dev/fb0 without X11 / Wayland / Qt / SDL", 68, footY + 54, 680, 32, 14f, ColMuted);
         _pingButton.Text = "  SEND EVENT  ";
-        _pingButton.Location = P(940, footY + 48, 190, 46);
-        _pingButton.Size = S(190, 46);
+        _pingButton.Location = P(820, footY + 48, 180, 46);
+        _pingButton.Size = S(180, 46);
         _pingButton.BackColor = ColGreen;
         _pingButton.ForeColor = ColBg;
         _pingButton.UseVisualStyleBackColor = false;
         _pingButton.Click += (_, _) => OnPingClicked();
         Controls.Add(_pingButton);
         TrackFont(_pingButton, 14f);
+        _exitButton.Text = "退出 EXIT";
+        _exitButton.Location = P(1020, footY + 48, 180, 46);
+        _exitButton.Size = S(180, 46);
+        _exitButton.BackColor = ColMagenta;
+        _exitButton.ForeColor = ColWhite;
+        _exitButton.UseVisualStyleBackColor = false;
+        _exitButton.Click += (_, _) => OnExitClicked();
+        Controls.Add(_exitButton);
+        TrackFont(_exitButton, 14f);
         AddLabel("Yocto: meta-lvglsharp  |  中文显示 / 开机自启", 40, 684, 560, 24, 11.5f, ColDim);
 
         _kernelText = ReadText("/proc/sys/kernel/osrelease");
@@ -180,6 +190,55 @@ public sealed class MainForm : Form
         InvalidateControl(_liveDot);
     }
 
+    private void OnExitClicked()
+    {
+        Console.WriteLine("lvglsharp-demo: exit requested via UI button");
+        try
+        {
+            int stride = _fbWidth * 2;
+            try
+            {
+                stride = int.Parse(File.ReadAllText("/sys/class/graphics/fb0/stride").Trim(), CultureInfo.InvariantCulture);
+            }
+            catch { }
+            using var fs = new FileStream("/dev/fb0", FileMode.Open, FileAccess.Write);
+            var zeros = new byte[Math.Max(stride * _fbHeight, 4096)];
+            fs.Write(zeros, 0, zeros.Length);
+            fs.Flush();
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine("lvglsharp-demo: failed to clear framebuffer: " + ex.Message);
+        }
+        // Leave /dev/v10-dashboard.stop in place so the legacy dashboard (with
+        // its obsolete .NET 8 demo) is not resurrected. Restart via reboot or
+        // `systemctl start lvglsharp-demo`.
+        Environment.Exit(0);
+    }
+
+    private static unsafe void SetupPointerCursor()
+    {
+        var indev = lv_indev_get_next(null);
+        if (indev == null)
+        {
+            Console.WriteLine("lvglsharp-demo: no pointer indev for cursor");
+            return;
+        }
+        if (lv_indev_get_cursor(indev) != null) return;
+        var sysLayer = lv_layer_sys();
+        var cursor = lv_obj_create(sysLayer);
+        if (cursor == null) return;
+        lv_obj_set_size(cursor, 14, 14);
+        lv_obj_set_style_radius(cursor, LV_RADIUS_CIRCLE, 0);
+        lv_obj_set_style_bg_color(cursor, lv_color_make(255, 255, 255), 0);
+        lv_obj_set_style_bg_opa(cursor, 255, 0);
+        lv_obj_set_style_border_color(cursor, lv_color_make(0, 0, 0), 0);
+        lv_obj_set_style_border_width(cursor, 2, 0);
+        lv_obj_set_style_border_opa(cursor, 255, 0);
+        lv_indev_set_cursor(indev, cursor);
+        Console.WriteLine($"lvglsharp-demo: pointer cursor created (indev={(nint)indev:x}, cursor={(nint)cursor:x})");
+    }
+
     private static void SetLabelText(Label label, string text)
     {
         if (string.Equals(label.Text, text, StringComparison.Ordinal)) return;
@@ -208,6 +267,7 @@ public sealed class MainForm : Form
             lv_obj_set_style_bg_opa(screen, 255, 0);
             lv_obj_set_style_bg_color(screen, lv_color_make(4, 9, 16), 0);
         }
+        SetupPointerCursor();
         var fontPath = Path.Combine(AppContext.BaseDirectory, "assets", "fonts", "NotoSansSC-Regular.otf");
         if (!File.Exists(fontPath)) return;
         var root = (lv_obj_t*)GetLvglHandle(this);

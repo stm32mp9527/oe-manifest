@@ -23,7 +23,7 @@ description: |
 1. 必须落成 **独立 layer `meta-lvglsharp`**（`conf/layer.conf` + recipe + systemd unit + image bbappend），
    不要在 rootfs 上手改文件冒充交付；部署可以用 `dpkg -i --force-depends` 把 bitbake 产出的 `.deb` 装上板做验证。
 2. 应用是 **自包含 .NET 10（linux-arm，ReadyToRun）** 发布产物，安装到 `/opt/lvglsharp-demo`，
-   由 `lvglsharp-demo.service` 启动（`WantedBy=multi-user.target`，`Restart=always`）。
+   由 `lvglsharp-demo.service` 启动（`WantedBy=multi-user.target`，`Restart=on-failure`；主动退出后保持停止，重启板子会重新启动）。
 3. 直接写 `/dev/fb0`（RGB565，按 `stride` 逐行拷贝），不依赖 X11 / Wayland / Qt / SDL / 桌面环境。
 4. 构建使用 **离线 NuGet 源**（`templates/.../files/nuget/`），不依赖在线下载；
    构建 host 需要 .NET 10 SDK（`scripts/bootstrap-dotnet.sh` 可自动装到 `~/.dotnet`）。
@@ -52,6 +52,16 @@ description: |
    模板 service 已加 `ExecStartPre=-/usr/bin/v10-dashboard-stop`（创建 `/dev/v10-dashboard.stop` 并停旧 dashboard，
    普通 OpenSTLinux 镜像无此文件时自动忽略），保证开机后由 LVGLSharp 接管屏幕。
 10. 必须上板验证：`systemctl is-active/is-enabled` + 进程 + `/dev/fb0` 抓屏 PNG + **重启后仍自启**。
+11. **鼠标/触摸输入与退出机制**：
+    - `Program.cs` 读取 `/proc/bus/input/devices`，选择带 REL/ABS 能力的 pointer event 传给
+      `FrameBufferView("/dev/fb0", pointer, 72f)`（V10 上 `event0` 是 gpio-keys，`event1` 才是
+      Logitech USB mouse；可用 `LVGLSHARP_POINTER_DEVICE` 覆盖调试）。
+    - `MainForm` 在 LVGL sys layer 创建可见光标；`SEND EVENT` 按钮用于验证点击事件；
+      `退出 EXIT` 按钮清空 `/dev/fb0` 后正常退出（unit 为 `Restart=on-failure`，不会自动拉起，
+      也不会恢复旧 dashboard/.NET 8；重启板子后仍直接进入本 .NET 10 界面）。
+12. **不要保留旧 .NET 8 demo**：模板已删除 `v10-dotnet-demo`/`dotnet-demo-play.sh` 及旧 dashboard
+    的 `.NET DEMO` 按钮；`meta-lvglsharp` 的 image bbappend 在 rootfs 后处理里清理
+    `/root/dotnet-demo*`，`deploy.sh` 也会在部署时清理旧 rootfs 中的同名残留。
 
 ## 1. 环境与路径（先发现，不要硬编码）
 
@@ -226,6 +236,8 @@ templates/
 | 全新电脑缺 `repo`/Yocto 依赖（`gcc`/`chrpath`/`python3-jinja2` 等） | 按 `REPRODUCE_V10_LVGLSHARP.md` §3.2 安装 Ubuntu 依赖并生成 `en_US.UTF-8` locale；不要假设共享构建机存在 |
 | `dotnet: not found` / `.NET SDK` 下载失败 | `build.sh` 会自动调用 `bootstrap-dotnet.sh`；若无法访问 `dot.net`，设置 `DOTNET_ROOT` 指向预装 .NET 10 SDK |
 | `BOARD_HOST is not set` | 部署/验证/抓屏必须显式设置 `export BOARD_HOST=root@<板子IP>`（脚本不再默认连接任何 IP） |
+| 鼠标移动/点击无反应 | 看 journal 的 `pointer=/dev/input/eventN`：V10 应选 `event1`（USB mouse），不要选 `event0`（gpio-keys）；确认 `pointer cursor created` 日志和 `LVGLSHARP_POINTER_DEVICE` 覆盖 |
+| 点退出后出现旧看板/.NET 8 按钮 | 旧版本曾调用 `v10-dashboard-resume`；当前模板已改为清屏后正常退出，并删除 `/root/dotnet-demo*` 及旧 dashboard `.NET DEMO` 源码，重新构建/部署即可 |
 | 进程 100% CPU、fb0 一直不刷新、停在 `lv_linux_fbdev_set_file` | 装了 NuGet 原版 64 KiB 堆的 `liblvgl.so`，装不下 fbdev 60 行缓冲（96/154 KiB）导致 `LV_ASSERT_HANDLER` 死循环；确认 `/opt/lvglsharp-demo/liblvgl.so` 是模板重建的 512 KiB 版本（recipe `do_install` 覆盖） |
 | 启动后内存 100+MB、eMMC 狂读、几秒/几十秒卡死 | 每个字号加载 8.1MB 全量 CJK 字体导致 OOM/页缓存 thrash；改用 `subset-font.sh` 生成的 46KB 子集；`fonts-src` 只在重新生成子集时用 |
 | 800×480 界面元素错位/文字被裁 | 坐标/字号没按 `_scale` 缩放；MainForm 需用 `P/S/TrackFont` 统一缩放，根屏幕/Form 背景在 MainForm 设深色 |

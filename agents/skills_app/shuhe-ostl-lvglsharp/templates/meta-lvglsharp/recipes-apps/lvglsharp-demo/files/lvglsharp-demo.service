@@ -17,7 +17,7 @@ Environment=DOTNET_ROOT=/opt/lvglsharp-demo
 # background JIT work during warm-up and keeps CPU lower on the single A7.
 Environment=DOTNET_TieredCompilation=0
 ExecStart=/opt/lvglsharp-demo/lvglsharp-demo
-Restart=always
+Restart=on-failure
 RestartSec=2
 StandardOutput=journal
 StandardError=journal
