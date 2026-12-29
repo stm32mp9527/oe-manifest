@@ -72,9 +72,9 @@ sh .repo/manifests/agents/setup.sh   # 把 agents/skills_*/* 注册到 ~/.config
   上打字体补丁后重编的（与 9.5.1 Interop ABI 一致）。用 master 源码重编 Core 曾导致运行 10–60s
   随机 `status=4/ILL`/`11/SEGV`（native 内存被写坏），已定位并修复；重编 Core 必须用 9.5.1 源码。
 - `lvglsharp-demo.service` 设 `DOTNET_TieredCompilation=0`（ReadyToRun 应用，减少启动期后台 JIT 负担）。
-- 构建验证（2026-12-29，512KB heap + 标准 `FrameBufferView` 版本）：`build-container` 中
-  `bitbake lvglsharp-demo` 成功产出 `lvglsharp-demo_1.0-r0.2_armhf.deb`，包内
-  `/opt/lvglsharp-demo/liblvgl.so` 已确认替换为 `sha256=9a55360...` 的重建库；该版本上板抓屏/重启
-  验证因当时 V10 网络不可达尚未完成。
-- 此前版本（自定义 `FbDevView`）已在 V10 实测：`lvglsharp-demo_1.0-r0.0` 部署后 service
+- 实测（2026-12-29，512KB heap + 标准 `FrameBufferView`，V10）：`bitbake lvglsharp-demo` 产出
+  `lvglsharp-demo_1.0-r0.2_armhf.deb`；部署到 V10 后 `/opt/lvglsharp-demo/liblvgl.so` 确认为
+  `sha256=9a55360a...` 重建库，service active/enabled，重启自启验证通过，抓屏 800×480 16bpp
+  296 colors，journal 内存峰值约 27.3MB。
+- 此前版本（自定义 `FbDevView`）也已在 V10 验证：`lvglsharp-demo_1.0-r0.0` 部署后 service
   active/enabled、抓屏 800×480 正常、重启自启/无崩溃通过，稳态 CPU 约 10–15%；GK 未上板验证。
