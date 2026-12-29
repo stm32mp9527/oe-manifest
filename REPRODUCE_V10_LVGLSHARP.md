@@ -193,8 +193,10 @@ test -f layers/meta-mp135/recipes-apps/v10-demo-assets/v10-demo-assets.bb
 source layers/openembedded-core/oe-init-build-env build-container >/dev/null 2>&1
 bitbake shuhe-test-image-core
 ls -lt tmp-glibc/deploy/images/mp13xsip-v10-adc/shuhe-test-image-core-*rootfs*.ext4 | head -n 2
-# 3) IMAGE_INSTALL/启动参数/服务检查
-bitbake -e shuhe-test-image-core 2>/dev/null | grep -E '^(IMAGE_INSTALL|UBOOT_EXTLINUX_KERNEL_ARGS)=' | tr ' ' '\n' | grep -E 'lvglsharp-demo|v10-demo-assets|mp13-dashboard|lcd-fix|init=' | head -n 12
+# 3) IMAGE_INSTALL/启动参数检查
+bitbake -e shuhe-test-image-core 2>/dev/null | grep '^IMAGE_INSTALL=' | tr ' ' '\n' | grep -E 'lvglsharp-demo|v10-demo-assets|mp13-dashboard|lcd-fix'
+bitbake -e stm32mp-extlinux 2>/dev/null | grep -E '^(MP135_EARLY_INIT|UBOOT_EXTLINUX_KERNEL_ARGS)='
+# 期望：MP135_EARLY_INIT="/usr/bin/v10-early-init"；UBOOT_EXTLINUX_KERNEL_ARGS 含 init=/usr/bin/v10-early-init
 ```
 
 期望与解释：
