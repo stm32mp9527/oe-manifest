@@ -1,3 +1,5 @@
+diff --git a/libs/lv_conf.h b/libs/lv_conf.h
+index 4d46864..5594bfc 100644
 --- a/libs/lv_conf.h
 +++ b/libs/lv_conf.h
 @@ -69,7 +69,7 @@
@@ -9,3 +11,12 @@
  
      /** Size of the memory expand for `lv_malloc()` in bytes */
      #define LV_MEM_POOL_EXPAND_SIZE 0
+@@ -953,7 +953,7 @@
+ #endif
+ 
+ /** Built-in TTF decoder */
+-#define LV_USE_TINY_TTF 0
++#define LV_USE_TINY_TTF 1
+ #if LV_USE_TINY_TTF
+     /* Enable loading TTF data from files */
+     #define LV_TINY_TTF_FILE_SUPPORT 0

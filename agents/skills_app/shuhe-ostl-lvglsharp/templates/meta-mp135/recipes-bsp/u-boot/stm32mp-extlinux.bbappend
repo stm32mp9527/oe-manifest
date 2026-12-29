@@ -2,7 +2,7 @@
 # TIMEOUT 0: 不再等 1s 菜单（U-Boot 直接加载 kernel）。
 # 去掉 initrd：resize-initrd 无必要，rootfs 镜像已按分区大小生成。
 # ipv6.disable=1：领导明确不要 IPv6。
-# init=/usr/bin/gk-early-init：自定义早期 root shell（串口约 1.45s 出 shell）+ 后台提前探测显示。
+# init= 由 machine 的 MP135_EARLY_INIT 决定：V10 用 /usr/bin/v10-early-init，GK 用 /usr/bin/gk-early-init。
 UBOOT_EXTLINUX_TIMEOUT = "0"
 UBOOT_EXTLINUX_INITRD = ""
 # GK 内核 DTB 文件名是 stm32mp135f-gk-mp135-v01.dtb（MP135_DTS），但 U-Boot 的
@@ -24,4 +24,6 @@ UBOOT_EXTLINUX_CONSOLE = "console=ttySTM0,115200"
 # 断信号、物理显示器全黑（fb0 内存里虽然还有 logo 但屏幕无输出）。加 clk_ignore_unused
 # 后内核日志为 "clk: Not disabling unused clocks"，ltdc_px 保持 enable，HDMI 持续输出，
 # 直到 simpledrm + fbcon 把 Logo 交给内核显示、后续 agetty 显示 login。
-UBOOT_EXTLINUX_KERNEL_ARGS:append = " loglevel=5 clk_ignore_unused systemd.show_status=0 cpufreq.default_governor=performance fbcon=nodefer vt.global_cursor_default=0 ipv6.disable=1 init=/usr/bin/gk-early-init"
+UBOOT_EXTLINUX_KERNEL_ARGS:append = " loglevel=5 clk_ignore_unused systemd.show_status=0 cpufreq.default_governor=performance fbcon=nodefer vt.global_cursor_default=0 ipv6.disable=1"
+# V10: /usr/bin/v10-early-init (v10-demo-assets); GK: /usr/bin/gk-early-init (gk-fastboot).
+UBOOT_EXTLINUX_KERNEL_ARGS:append = "${@' init=' + d.getVar('MP135_EARLY_INIT') if d.getVar('MP135_EARLY_INIT') else ''}"

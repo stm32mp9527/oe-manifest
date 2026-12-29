@@ -1,4 +1,4 @@
-# 给 AI 智能体的任务：从零复现 STM32MP13 V10 的 LVGLSharp .NET 图形程序 + 开机自启
+# 给 AI 智能体的任务：从零复现 STM32MP13 V10 的 LVGLSharp .NET 图形程序 + 仪表盘 06 入口
 
 > **把这整份文件交给你的电脑上的 AI 智能体，让它直接执行到底。**
 > 你不需要懂 Yocto；这份文件是给智能体的操作手册和验收单。智能体不要只给建议，要实际运行命令、检查结果、遇到失败按「排障」继续处理。
@@ -10,8 +10,8 @@
 
 1. 安装自建板级层 `meta-mp135`（V10/GK machine 在这里，**不在**标准 `meta-st` 里）和 LVGLSharp 应用层 `meta-lvglsharp`；
 2. 在 V10 的构建目录 `build-container` 里 `bitbake lvglsharp-demo`，生成 `/opt/lvglsharp-demo` 的 .deb；
-3. 若本机能访问 V10 板（用 `BOARD_HOST=root@<V10-IP>` 指定），把 .deb 装到板上，启用 `lvglsharp-demo.service`，重启验证开机自启和 `/dev/fb0` 画面；
-4. 输出可核对的证据（路径、`MACHINE`、deb、服务状态、抓屏 PNG）。
+3. 若需要完整系统镜像（推荐用于验证从空 eMMC 启动），在同一环境执行 `./build.sh --image` 构建 `shuhe-test-image-core`：镜像内包含 V10 的 `/usr/bin/v10-early-init`（kernel `init=`）、背光点亮（DTS 默认 0，early-init 写 brightness=2）和带 `06 LVGLSharp` 入口的 `mp13-dashboard`；默认**不**开机自启 `lvglsharp-demo.service`，开机进入仪表盘，点 06 启动 .NET 10 应用，退出回仪表盘；
+4. 若本机能访问 V10 板（用 `BOARD_HOST=root@<V10-IP>` 指定），把 `.deb` 装到已有 rootfs 验证应用包（或把完整镜像烧到空白 eMMC 验证完整启动链路）；最后输出可核对证据（路径、`MACHINE`、deb、镜像时间、启动 cmdline、背光亮度、服务状态、抓屏 PNG）。
 
 ## 1. 先认清板型，不要选错
 
@@ -38,7 +38,12 @@
    - 如果你从同事/实验室拿到已有的 `downloads` 目录，可以 `export YOCTO_DL_DIR=<已有 downloads 目录>`；**全新电脑没有这个目录就跳过**，bitbake 会自动联网下载到新 build 自己的 `$BUILD_DIR/downloads`；
    - **绝对不要设置 `SSTATE_DIR`/`SSTATE_MIRRORS` 指向旧构建，不要拷贝旧 `sstate-cache`、`tmp-glibc`、`build-*` 或已编译产物**。新 build 必须在自己的 `build-container/sstate-cache` 里从源码编译；
    - 不要从别人的工作区拷贝 `meta-mp135`/其它层，必须用本仓库 skill 模板自带的层（这样才是 clone 可复现）。
-3. 不改 kernel / U-Boot / TF-A / OP-TEE / DTS / 分区，不刷机；只构建/安装用户态应用包并启用 systemd 服务。
+3. 不要在模板之外手改 kernel / U-Boot / TF-A / OP-TEE / DTS / 分区；V10 的板级启动配置已经在 `templates/meta-mp135/` 模板里（稳定交付）：
+   - `stm32mp-extlinux.bbappend` 按 machine 的 `MP135_EARLY_INIT` 生成 `init=`（V10=`/usr/bin/v10-early-init`，GK=`/usr/bin/gk-early-init`）；
+   - `v10-demo-assets` recipe 编译安装 `/usr/bin/v10-early-init`、`/usr/bin/v10-dashboard-{stop,resume,run}`、面板/仪表盘运行时和 `/etc/v10-panel-flip`；
+   - V10 的 `mp13xsip-v10-adc` DTS 默认背光为 0（避免上电闪屏），由 `v10-early-init` 在 fb0 就绪后写 `brightness=2`；
+   - 默认只由 early-init supervisor 拉起仪表盘，`mp13-dashboard.service` 和 `lvglsharp-demo.service` 都不 enabled，避免两个图形程序同时开机启动。
+   若你是在已有旧工作区更新模板，先执行 `FORCE_BOARD_LAYER=1 FORCE_LAYER=1 ./install-layer.sh` 刷新 `layers/meta-mp135` 与 `layers/meta-lvglsharp` 再构建。
 4. 每一步失败都要停下来查原因并修复，不要伪造成功；最终报告必须包含实际命令输出摘要。
 5. 直接 `git clone oe-manifest` 只得到 manifest 和 `agents/`，**不是完整 Yocto 工作区**；必须按第 4 节 `repo init` + `repo sync` 拉齐 `layers/openembedded-core` 等层。
 
@@ -154,7 +159,7 @@ grep -q 'meta-lvglsharp' "$WS/build-container/conf/bblayers.conf"
 ```
 
 > 第一次构建可能需要数小时（取决于 CPU/网络/是否提供 downloads），首次要从源码编译工具链和依赖，且没有 downloads 缓存时还需要先联网下载源码包；只要 `build.sh` 没有报错退出就继续等待/查看日志。全新电脑没有 `YOCTO_DL_DIR` 也可以直接这样构建。
-> 演示流程只需要构建应用包并部署到已有 base rootfs 的板子；若要从空盘生成完整系统镜像，可在同一环境执行 `./build.sh --image`（首次全量编译耗时很长，且需要更大磁盘）。
+> 应用包 `bitbake lvglsharp-demo` 只需要较小编译量；若要从空盘生成完整系统镜像，执行 `./build.sh --image`（等价于 `bitbake shuhe-test-image-core`，首次全量编译耗时很长，且需要更大磁盘）。完整镜像的启动链路检查见 4.1。
 
 ### 阶段 A 验收（必须看到这些结果）
 
@@ -166,11 +171,44 @@ ls -lh "$DEB"
 # 期望存在，大约 26MB
 source layers/openembedded-core/oe-init-build-env build-container >/dev/null 2>&1
 bitbake -e shuhe-test-image-core 2>/dev/null | grep -E '^(MACHINE|IMAGE_INSTALL)=' | head -n 3
-# 期望 MACHINE="mp13xsip-v10-adc" 且 IMAGE_INSTALL 里包含 lvglsharp-demo
+# 期望 MACHINE="mp13xsip-v10-adc" 且 IMAGE_INSTALL 里包含 lvglsharp-demo、v10-demo-assets、lcd-fix
 ```
 
 如果 `build.sh` 报 `dotnet not found`/`MSB1009`：确认 `./bootstrap-dotnet.sh` 成功，且 `$HOME/.dotnet/dotnet --list-sdks` 有 `10.x`（或已设置 `DOTNET_ROOT` 指向已有 .NET 10 SDK）。
 把 `WS` 记下来，下一步会用到。
+
+### 4.1 完整镜像（`./build.sh --image`）必须检查的 V10 启动配置
+
+完整镜像构建成功后，先在构建机离线核对（避免把旧 build 目录里的 11 月旧镜像当新结果）：
+
+```bash
+cd "$WS"
+# 1) 确认本次构建确实用了最新模板（不是旧 layers/meta-mp135）
+FORCE_BOARD_LAYER=1 FORCE_LAYER=1 \
+  .repo/manifests/agents/skills_app/shuhe-ostl-lvglsharp/templates/scripts/install-layer.sh
+grep -n "MP135_EARLY_INIT" layers/meta-mp135/conf/machine/mp13xsip-v10.conf
+grep -n "v10-demo-assets\|lcd-fix" layers/meta-mp135/conf/machine/mp13xsip-v10.conf
+test -f layers/meta-mp135/recipes-apps/v10-demo-assets/v10-demo-assets.bb
+# 2) 重新构建镜像；若 deploy/images 下仍是旧时间戳，清理镜像任务后重编（不动 downloads/sstate）
+source layers/openembedded-core/oe-init-build-env build-container >/dev/null 2>&1
+bitbake shuhe-test-image-core
+ls -lt tmp-glibc/deploy/images/mp13xsip-v10-adc/shuhe-test-image-core-*rootfs*.ext4 | head -n 2
+# 3) IMAGE_INSTALL/启动参数/服务检查
+bitbake -e shuhe-test-image-core 2>/dev/null | grep -E '^(IMAGE_INSTALL|UBOOT_EXTLINUX_KERNEL_ARGS)=' | tr ' ' '\n' | grep -E 'lvglsharp-demo|v10-demo-assets|mp13-dashboard|lcd-fix|init=' | head -n 12
+```
+
+期望与解释：
+- `UBOOT_EXTLINUX_KERNEL_ARGS` 对 V10 必须是 `init=/usr/bin/v10-early-init`（**不能**是 `gk-early-init`，GK 板才会用 `gk-early-init` 且 `gk-fastboot` 只在 GK machine 安装）。
+- 镜像 rootfs 必须包含 `v10-demo-assets` 包：`/usr/bin/v10-early-init`、`/usr/bin/v10-dashboard-stop`、`/usr/bin/v10-dashboard-resume`、`/usr/bin/mp13-dashboard`、`/etc/v10-panel-flip`、`/etc/systemd/system/mp13-dashboard.service`、`/usr/bin/v10-bootanim`（来自 `lcd-fix`）。
+- 服务默认状态：`lvglsharp-demo.service` 为 `disabled`；`mp13-dashboard.service` 不进入 `basic.target.wants`（避免和 early-init supervisor 的 dashboard 双开）；`time-sync.timer` 可 enabled；仪表盘由 `/usr/bin/v10-early-init` fork 的 supervisor 拉起。
+- 背光：V10 内核 DTS（`mp13xsip-v10-adc/kernel.dts`）`default-brightness-level = <0>` 是故意的，`v10-early-init` 等 fb0 就绪后写 `/sys/class/backlight/panel-backlight/brightness=2`；如果 rootfs 缺 `v10-demo-assets`/init 不是 `v10-early-init`，屏幕会黑。
+
+**完整烧录验证（有板条件时必须做一次）**：把本次新生成的 `shuhe-test-image-core` 整套镜像（FIP/TF-A/bootfs/rootfs/vendorfs/userfs + FlashLayout）用 STM32CubeProgrammer 烧到**空白 eMMC**，重启后检查：
+```bash
+ssh "$BOARD_HOST" 'cat /proc/cmdline; echo; cat /sys/class/backlight/panel-backlight/brightness; echo; pidof mp13-dashboard; systemctl is-enabled lvglsharp-demo.service 2>&1; ls /usr/bin/v10-early-init'
+# 期望：cmdline 含 init=/usr/bin/v10-early-init；brightness > 0；仅一个 mp13-dashboard；lvglsharp-demo 为 disabled
+```
+屏幕上应先看到数核智能启动画面/仪表盘（带右上角 `06 LVGLSharp`）；点 06 进入 LVGLSharp .NET 10，点“退出 EXIT”回到仪表盘。若板子不在本机网络，不要伪造上板结果；在报告中写明“已构建新镜像但未烧录”，并列出新镜像路径和时间戳。
 
 ## 5. 阶段 B：部署到 V10 板（仅在本机能 ssh 到板子时执行）
 
@@ -217,9 +255,11 @@ BOARD_HOST="$BOARD_HOST" "$SCRIPTS/verify.sh" --reboot
 BOARD_HOST="$BOARD_HOST" "$SCRIPTS/capture.sh" ./fb.png
 ```
 
-- `verify.sh --reboot` 会重启板子并等待回来，检查 service active/enabled、进程、字体、日志和 `/dev/fb0`。
+- `deploy.sh` 安装 .deb 后默认保持“仪表盘 + 06 LVGLSharp 入口”模式：会把 `lvglsharp-demo.service` 设为 disabled 并调用 `v10-dashboard-resume` 回到仪表盘（不再默认开机自启；如确需开机自启，可手动 `systemctl enable lvglsharp-demo.service`，但不建议和仪表盘入口同时作为默认演示链路）。
+- `verify.sh --reboot` 会重启板子并等待回来，检查 `init=/usr/bin/v10-early-init`、背光亮度 > 0、默认仪表盘进程存在、`lvglsharp-demo.service` disabled；随后执行与手柄点 06 等价的 `systemctl start lvglsharp-demo.service` 拉起应用，再检查 active、进程、字体、journal 和 `/dev/fb0`。
+- 注意：如果目标板上的旧 rootfs 还是旧镜像（旧 `/usr/bin/mp13-dashboard` 没有 `06 LVGLSharp` 按钮、没有 `/usr/bin/v10-early-init`），单装 .deb 只能测试应用本身，不能复现“仪表盘 06 入口 + 背光/启动链路”；这种情况必须烧写 4.1 新构建的完整镜像。
 - `capture.sh` 只会用本机 `python3` 标准库把板子 `/dev/fb0` 导出成 PNG，输出类似
-  `captured 800x480 16bpp -> ./fb.png (300 colors)`。
+  `captured 800x480 16bpp -> ./fb.png (300 colors)`；verify 后板子停在 LVGLSharp 界面，抓到的就是应用界面。
 - 如果 deb 文件名版本不是 `1.0-r0.0`，用阶段 A 实际产出的文件名替换 `$DEB`。
 
 ### 最终验收清单
@@ -228,9 +268,10 @@ BOARD_HOST="$BOARD_HOST" "$SCRIPTS/capture.sh" ./fb.png
 - [ ] `layers/meta-mp135/conf/machine/mp13xsip-v10-adc.conf` 存在；
 - [ ] `build-container/conf/local.conf` 中 `MACHINE = "mp13xsip-v10-adc"`；
 - [ ] `bitbake lvglsharp-demo` 成功，产出 `lvglsharp-demo_1.0-r0.*_armhf.deb`（约 26MB）；
-- [ ] 若板子可达：`dpkg -l lvglsharp-demo` 为 `ii`，`systemctl is-active` = active，`is-enabled` = enabled；
-- [ ] `verify.sh --reboot` 通过（重启后自动启动，进程存在，`/dev/fb0` 非空）；
-- [ ] `capture.sh` 生成的 PNG 是 800×480 的界面图（不是白屏/旧看板）。
+- [ ] 若构建完整镜像：`bitbake shuhe-test-image-core` 成功且产物时间戳为本次构建；`UBOOT_EXTLINUX_KERNEL_ARGS` 对 V10 含 `init=/usr/bin/v10-early-init`；rootfs 含 `v10-demo-assets`/`lcd-fix`/`lvglsharp-demo`；
+- [ ] 若板子可达（烧新完整镜像后）：`/proc/cmdline` 含 `init=/usr/bin/v10-early-init`；`/sys/class/backlight/panel-backlight/brightness` > 0；默认进入带 `06 LVGLSharp` 的仪表盘；点击 06 后应用 active、进程存在、`/dev/fb0` 非空；点“退出”回仪表盘；
+- [ ] 若只部署 .deb 到已有 rootfs：`dpkg -l lvglsharp-demo` 为 `ii`，默认 `is-enabled` = disabled，`verify.sh --reboot` 通过（通过 06 入口逻辑启动应用，进程存在，`/dev/fb0` 非空）；
+- [ ] `capture.sh` 生成的 PNG 是 800×480 的 LVGLSharp 界面图（不是白屏/旧看板/黑屏）。
 
 ## 6. 排障速查
 
@@ -246,7 +287,11 @@ BOARD_HOST="$BOARD_HOST" "$SCRIPTS/capture.sh" ./fb.png
 | `install-layer.sh` 报 `MACHINE != expected` | 你误用了旧工作区或 GK build 目录；回到新建的 `$WS`，不要覆盖旧目录 |
 | 构建缺少下载包/网络超时 | 没有 downloads 缓存时 bitbake 会自动联网下载；若网络不稳可重试/配置代理，或有旧缓存时设置 `YOCTO_DL_DIR=<目录>` 后删除新建的 `$WS/build-container` 重新 `install-layer.sh`；不要复用 sstate |
 | `dpkg -i` 报缺 `libc6/libgcc1/libstdc++6` | 板上的 dpkg 数据库不完整但运行库存在；`deploy.sh` 已用 `dpkg -i --force-depends`，服务 active 即正常 |
-| 板上还是旧看板/登录提示 | V10 service 会自动 `ExecStartPre=-/usr/bin/v10-dashboard-stop`；确认 `/opt/lvglsharp-demo/lvglsharp-demo` 存在、`systemctl status lvglsharp-demo` 无错误、`journalctl -u lvglsharp-demo -n 50` |
+| 完整镜像启动报 `init=/usr/bin/gk-early-init` 找不到 / kernel panic | 用了旧模板的 `stm32mp-extlinux.bbappend`（全局追加 gk-early-init）或旧 `layers/meta-mp135`。执行 `FORCE_BOARD_LAYER=1 ./install-layer.sh` 刷新模板后重编镜像；V10 必须是 `init=/usr/bin/v10-early-init`，`gk-early-init` 只给 GK |
+| V10 完整镜像黑屏但系统在运行（背光 0） | V10 DTS 故意 `default-brightness-level=0`，必须安装 `v10-demo-assets` 并让 kernel `init=/usr/bin/v10-early-init` 点亮背光（写 brightness=2）。检查 `/usr/bin/v10-early-init` 是否存在、`/proc/cmdline` init 是否正确、`v10-demo-assets` 是否在 IMAGE_INSTALL |
+| 开机同时出现两个 mp13-dashboard / 与 lvglsharp 抢 fb0 | `mp13-dashboard.service` 不应 enabled（由 v10-early-init supervisor 启动唯一 dashboard）；`lvglsharp-demo.service` 默认 disabled，仅由仪表盘 06 或手动 `systemctl start` 拉起。检查 `/etc/systemd/system/basic.target.wants/` 和 `multi-user.target.wants/` |
+| 仪表盘没有 `06 LVGLSharp` 按钮 / 点了没反应 | 板上还是旧 rootfs 的旧 `mp13-dashboard`；重新构建并烧写完整镜像（`meta-mp135` 模板已含 06 入口），并确认 `/usr/bin/v10-dashboard-stop`、`/usr/bin/v10-dashboard-resume` 来自 `v10-demo-assets` |
+| 板上还是旧看板/登录提示 | 默认应回到仪表盘；点仪表盘右上角 `06 LVGLSharp`（或 `systemctl start lvglsharp-demo.service`）。确认 `/opt/lvglsharp-demo/lvglsharp-demo` 存在、`systemctl status lvglsharp-demo` 无错误、`journalctl -u lvglsharp-demo -n 50` |
 | 板子不可达 | 板子只接在局域网/串口上；不要改网卡/路由；跳过部署并报告阶段 A 的 deb 路径 |
 | 抓屏黑/花屏 | 确认 `/dev/fb0` 是 800×480 16bpp RGB565；查看 `dmesg | tail` 和服务日志；不要把 Weston/DRM-only 板当 fbdev |
 
@@ -262,7 +307,7 @@ Manifest commit：git -C "$WS/.repo/manifests" rev-parse HEAD
 目标机器：MACHINE=mp13xsip-v10-adc
 板级层：$WS/layers/meta-mp135（来自 skill 模板）
 构建产物：$WS/build-container/tmp-glibc/deploy/deb/.../lvglsharp-demo_1.0-r0.*_armhf.deb（大小、md5）
-镜像集成：bitbake -e shuhe-test-image-core 中 IMAGE_INSTALL 是否含 lvglsharp-demo
-板子：<BOARD_HOST>，dpkg 版本，service active/enabled，重启自启结果，抓屏 PNG 路径与颜色数
+镜像集成：bitbake -e shuhe-test-image-core 中 IMAGE_INSTALL 是否含 lvglsharp-demo/v10-demo-assets/lcd-fix；完整镜像产物路径与时间戳；UBOOT_EXTLINUX_KERNEL_ARGS 的 init= 值
+板子：<BOARD_HOST>，dpkg 版本；/proc/cmdline init；背光亮度；默认仪表盘/06 入口；退出回仪表盘结果；抓屏 PNG 路径与颜色数
 异常与修复：<如有，贴关键日志；不要省略失败步骤>
 ```

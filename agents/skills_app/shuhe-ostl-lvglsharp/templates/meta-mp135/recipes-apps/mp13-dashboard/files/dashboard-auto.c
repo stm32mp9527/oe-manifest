@@ -85,6 +85,8 @@ static struct ui_button buttons[NBTN] = {
 /* SDR entry is a separate top-right button so the four product pages keep
  * their existing layout.  It launches the gk-sdr-radio child process. */
 static struct ui_button sdr_btn = { 620, 12, 118, 30, "05  SDR", 4 };
+/* LVGLSharp .NET 10 demo entry: service is launched on demand (not autostart). */
+static struct ui_button lvglsharp_btn = { 484, 12, 128, 30, "06  LVGLSharp", 5 };
 
 static int mouse_x = 400, mouse_y = 240;
 /* The panel is mounted upside down.  The display is pre-mirrored so the
@@ -505,6 +507,18 @@ static void action_sdr(void) {
 #endif
 }
 
+static void action_lvglsharp(void) {
+    scope_state_save();
+    if (music_on || music_running())
+        action_music();
+    snprintf(ui_status, sizeof(ui_status), "LVGLSHARP / STARTING");
+    startup_transition_screen("STARTING LVGLSharp .NET 10", "STM32MP135F / FRAMEBUFFER DEMO");
+    if (system("/bin/systemctl --no-block start lvglsharp-demo.service") == 0)
+        transition_hold = 1;
+    else
+        snprintf(ui_status, sizeof(ui_status), "LVGLSHARP START FAILED");
+}
+
 static void action(int id) {
     if (scope_on) {
         switch (id) {
@@ -539,6 +553,7 @@ static void action(int id) {
         snprintf(ui_status, sizeof(ui_status), scope_on ? "SCOPE ON" : "SCOPE OFF");
         break;
     case 4: action_sdr(); break;
+    case 5: action_lvglsharp(); break;
     default: break;
     }
 }
@@ -548,6 +563,10 @@ static int hit_test(int x, int y) {
         x >= sdr_btn.x && x < sdr_btn.x + sdr_btn.w &&
         y >= sdr_btn.y && y < sdr_btn.y + sdr_btn.h)
         return 4;
+    if (!scope_on &&
+        x >= lvglsharp_btn.x && x < lvglsharp_btn.x + lvglsharp_btn.w &&
+        y >= lvglsharp_btn.y && y < lvglsharp_btn.y + lvglsharp_btn.h)
+        return 5;
     for (int i = 0; i < NBTN; i++) {
         struct ui_button *b = &buttons[i];
         if (x >= b->x && x < b->x + b->w &&
@@ -721,23 +740,24 @@ static void input_poll(void) {
                 case KEY_3: action(2); break;
                 case KEY_4: action(3); break;
                 case KEY_5: if (!scope_on) action(4); break;
+                case KEY_6: if (!scope_on) action(5); break;
                 case KEY_UP: {
-                    int nf = scope_on ? NBTN : NBTN + 1;
+                    int nf = scope_on ? NBTN : NBTN + 2;
                     ui_focus = ui_focus <= 0 ? nf - 1 : ui_focus - 1;
                     break;
                 }
                 case KEY_DOWN: {
-                    int nf = scope_on ? NBTN : NBTN + 1;
+                    int nf = scope_on ? NBTN : NBTN + 2;
                     ui_focus = (ui_focus + 1) % nf;
                     break;
                 }
                 case KEY_LEFT: {
-                    int nf = scope_on ? NBTN : NBTN + 1;
+                    int nf = scope_on ? NBTN : NBTN + 2;
                     ui_focus = ui_focus <= 0 ? nf - 1 : ui_focus - 1;
                     break;
                 }
                 case KEY_RIGHT: {
-                    int nf = scope_on ? NBTN : NBTN + 1;
+                    int nf = scope_on ? NBTN : NBTN + 2;
                     ui_focus = (ui_focus + 1) % nf;
                     break;
                 }
@@ -781,6 +801,8 @@ static void control_poll(void) {
         action(2);
     else if (strstr(cmd, "sdr"))
         action(4);
+    else if (strstr(cmd, "lvglsharp") || strstr(cmd, "dotnet"))
+        action(5);
     else if (strstr(cmd, "scope"))
         action(3);
     else if (strstr(cmd, "autoset"))
@@ -2020,6 +2042,7 @@ static void render(sysdata *d, double tsec) {
         draw_scope(tsec);
     } else {
         draw_button(&sdr_btn, ui_focus == 4, 0, "05  SDR");
+        draw_button(&lvglsharp_btn, ui_focus == 5, 0, "06  LVGLSharp");
     }
 
     /* command bar */

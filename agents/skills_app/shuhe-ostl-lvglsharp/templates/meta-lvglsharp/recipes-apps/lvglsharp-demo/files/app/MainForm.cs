@@ -1,5 +1,8 @@
+using System.Diagnostics;
 using System.Globalization;
 using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Text;
 using LVGLSharp;
 using LVGLSharp.Drawing;
 using LVGLSharp.Forms;
@@ -8,7 +11,7 @@ using static LVGLSharp.Interop.LVGL;
 
 namespace LvglSharpDemo;
 
-public sealed class MainForm : Form
+public sealed unsafe class MainForm : Form
 {
     private static readonly Color ColBg = Rgb(4, 9, 16);
     private static readonly Color ColCard = Rgb(17, 33, 55);
@@ -23,6 +26,12 @@ public sealed class MainForm : Form
     private static readonly Color ColYellow = Rgb(255, 209, 102);
     private static readonly FieldInfo s_lvglHandleField = typeof(Control).GetField("_lvglObjectHandle", BindingFlags.Instance | BindingFlags.NonPublic)!;
 
+    private static readonly bool s_debugPointer = Environment.GetEnvironmentVariable("LVGLSHARP_DEBUG_POINTER") == "1";
+    private int _dbgState = -1, _dbgX = -1, _dbgY = -1;
+
+    [DllImport("lvgl", CallingConvention = CallingConvention.Cdecl, EntryPoint = "lv_tiny_ttf_create_data_ex")]
+    private static extern lv_font_t* lv_tiny_ttf_create_data_ex(void* data, nuint dataSize, int fontSize, int kerning, nuint cacheSize);
+
     private readonly float _scale;
     private readonly float _offX, _offY;
     private readonly int _fbWidth, _fbHeight;
@@ -33,14 +42,21 @@ public sealed class MainForm : Form
     private readonly Label _memLabel = new();
     private readonly Label _kernelLabel = new();
     private readonly Label _liveLabel = new();
+    private readonly Label _helloLabel = new();
     private readonly Label _clickLabel = new();
     private readonly Button _pingButton = new();
     private readonly Button _exitButton = new();
     private readonly Panel _headerAccent = new();
     private readonly Panel _liveDot = new();
     private readonly Dictionary<Control, float> _fontSizes = new();
-    private readonly List<SixLaborsFontManager> _fontManagers = new();
+    private readonly Dictionary<int, nint> _fontsByPx = new();
     private bool _fontsApplied;
+    private byte[]? _fontBytes;
+    private GCHandle _fontPin;
+    private nint _splashPanel, _splashBar, _splashText;
+    private const int SplashMinMs = 700;
+    private long _splashStartMs;
+    private int _splashLastBarW = -1, _splashLastDots = -1;
     private long _lastSecond = -1;
     private int _clicks;
     private string _kernelText = string.Empty;
@@ -58,7 +74,7 @@ public sealed class MainForm : Form
         BackColor = ColBg;
         ForeColor = ColWhite;
         Font = new Font("Noto Sans CJK SC", 14f * _scale);
-        Load += (_, _) => ApplyCustomFonts();
+        Load += (_, _) => StartSplashAndFontQueue();
 
         // All coordinates below are in a 1280x720 design space and are scaled by _scale.
         // Header
@@ -69,6 +85,12 @@ public sealed class MainForm : Form
         Controls.Add(_headerAccent);
         AddLabel("STM32MP135F  |  LVGLSharp", 62, 28, 640, 52, 30f, ColWhite, bold: true);
         AddLabel("OpenSTLinux 6.6  |  .NET 10  |  LVGLSharp 9.5  |  RGB565 FrameBuffer", 64, 78, 760, 30, 13.5f, ColMuted);
+        _helloLabel.Text = "HELLO SHUHE";
+        _helloLabel.Location = P(760, 32, 300, 46);
+        _helloLabel.Size = S(300, 46);
+        _helloLabel.ForeColor = ColCyan;
+        Controls.Add(_helloLabel);
+        TrackFont(_helloLabel, 34f);
         _liveDot.BackColor = ColGreen;
         _liveDot.EnableLvglInputEvents = false;
         _liveDot.Location = P(1104, 46, 14, 14);
@@ -154,7 +176,7 @@ public sealed class MainForm : Form
         _exitButton.Click += (_, _) => OnExitClicked();
         Controls.Add(_exitButton);
         TrackFont(_exitButton, 14f);
-        AddLabel("Yocto: meta-lvglsharp  |  中文显示 / 开机自启", 40, 684, 560, 24, 11.5f, ColDim);
+        AddLabel("Yocto: meta-lvglsharp  |  中文显示 / dashboard 06 entry", 40, 684, 700, 24, 11.5f, ColDim);
 
         _kernelText = ReadText("/proc/sys/kernel/osrelease");
         if (string.IsNullOrWhiteSpace(_kernelText)) _kernelText = Environment.OSVersion.VersionString;
@@ -163,16 +185,36 @@ public sealed class MainForm : Form
 
     protected override void OnMessageLoopIteration()
     {
-        if (!_fontsApplied) ApplyCustomFonts();
+        if (!_fontsApplied) return;
+        if (_splashPanel != 0)
+        {
+            UpdateSplashAnimation();
+            return;
+        }
+        if (s_debugPointer)
+        {
+            var di = lv_indev_get_next(null);
+            if (di != null)
+            {
+                int st = (int)lv_indev_get_state(di);
+                lv_point_t pt; lv_indev_get_point(di, &pt);
+                if (st != _dbgState || pt.x != _dbgX || pt.y != _dbgY)
+                {
+                    Console.WriteLine($"lvglsharp-demo: pointer state={st} point={pt.x},{pt.y}");
+                    _dbgState = st; _dbgX = pt.x; _dbgY = pt.y;
+                }
+            }
+        }
         long nowSec = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
         if (nowSec == _lastSecond) return;
+        bool firstRefresh = _lastSecond < 0;
         _lastSecond = nowSec;
         var now = DateTime.Now;
         // Only the clock updates every second (one small dirty area); slower-changing
         // values refresh every 5s to keep the single Cortex-A7 mostly idle.
         SetLabelText(_clockLabel, now.ToString("HH:mm:ss", CultureInfo.InvariantCulture));
         SetLabelText(_dateLabel, now.ToString("yyyy-MM-dd  dddd", CultureInfo.InvariantCulture));
-        if (nowSec % 5 == 0)
+        if (firstRefresh || nowSec % 5 == 0)
         {
             SetLabelText(_uptimeLabel, FormatUptime(ReadUptimeSeconds()));
             SetLabelText(_tempLabel, ReadTemperature());
@@ -186,6 +228,10 @@ public sealed class MainForm : Form
         _clickLabel.Text = $"LVGLSharp button events: {_clicks}";
         _clickLabel.ForeColor = ColGreen;
         InvalidateControl(_clickLabel);
+        bool odd = (_clicks & 1) == 1;
+        _helloLabel.Text = odd ? "HELLO SHUHE!" : "HELLO SHUHE";
+        _helloLabel.ForeColor = odd ? ColYellow : ColCyan;
+        InvalidateControl(_helloLabel);
         _liveDot.BackColor = ColGreen;
         InvalidateControl(_liveDot);
     }
@@ -193,26 +239,56 @@ public sealed class MainForm : Form
     private void OnExitClicked()
     {
         Console.WriteLine("lvglsharp-demo: exit requested via UI button");
-        try
+        bool resumed = false;
+        const string resumeTool = "/usr/bin/v10-dashboard-resume";
+        if (File.Exists(resumeTool))
         {
-            int stride = _fbWidth * 2;
             try
             {
-                stride = int.Parse(File.ReadAllText("/sys/class/graphics/fb0/stride").Trim(), CultureInfo.InvariantCulture);
+                using var p = Process.Start(new ProcessStartInfo(resumeTool) { UseShellExecute = false });
+                if (p != null)
+                {
+                    if (p.WaitForExit(3000))
+                    {
+                        resumed = p.ExitCode == 0;
+                    }
+                    else
+                    {
+                        try { p.Kill(true); } catch { }
+                    }
+                }
             }
-            catch { }
-            using var fs = new FileStream("/dev/fb0", FileMode.Open, FileAccess.Write);
-            var zeros = new byte[Math.Max(stride * _fbHeight, 4096)];
-            fs.Write(zeros, 0, zeros.Length);
-            fs.Flush();
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine("lvglsharp-demo: dashboard resume failed: " + ex.Message);
+            }
         }
-        catch (Exception ex)
+        if (resumed)
         {
-            Console.Error.WriteLine("lvglsharp-demo: failed to clear framebuffer: " + ex.Message);
+            Console.WriteLine("lvglsharp-demo: legacy dashboard resume requested");
         }
-        // Leave /dev/v10-dashboard.stop in place so the legacy dashboard (with
-        // its obsolete .NET 8 demo) is not resurrected. Restart via reboot or
-        // `systemctl start lvglsharp-demo`.
+        else
+        {
+            // No legacy dashboard on this image: leave a clean black screen instead
+            // of a stale UI.
+            try
+            {
+                int stride = _fbWidth * 2;
+                try
+                {
+                    stride = int.Parse(File.ReadAllText("/sys/class/graphics/fb0/stride").Trim(), CultureInfo.InvariantCulture);
+                }
+                catch { }
+                using var fs = new FileStream("/dev/fb0", FileMode.Open, FileAccess.Write);
+                var zeros = new byte[Math.Max(stride * _fbHeight, 4096)];
+                fs.Write(zeros, 0, zeros.Length);
+                fs.Flush();
+            }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine("lvglsharp-demo: failed to clear framebuffer: " + ex.Message);
+            }
+        }
         Environment.Exit(0);
     }
 
@@ -255,10 +331,23 @@ public sealed class MainForm : Form
         }
     }
 
-    private void TrackFont(Control control, float pt) => _fontSizes[control] = pt * _scale;
+    private static readonly float[] s_fontBuckets = [8f, 10f, 17f, 21f, 36f];
+
+    private void TrackFont(Control control, float pt)
+    {
+        float px = pt * _scale;
+        float best = s_fontBuckets[0];
+        float bestDelta = Math.Abs(px - best);
+        for (int i = 1; i < s_fontBuckets.Length; i++)
+        {
+            float delta = Math.Abs(px - s_fontBuckets[i]);
+            if (delta < bestDelta) { best = s_fontBuckets[i]; bestDelta = delta; }
+        }
+        _fontSizes[control] = best;
+    }
     private static nint GetLvglHandle(Control control) => (nint)(s_lvglHandleField.GetValue(control) ?? 0L);
 
-    private unsafe void ApplyCustomFonts()
+    private unsafe void StartSplashAndFontQueue()
     {
         if (_fontsApplied) return;
         var screen = lv_scr_act();
@@ -267,35 +356,136 @@ public sealed class MainForm : Form
             lv_obj_set_style_bg_opa(screen, 255, 0);
             lv_obj_set_style_bg_color(screen, lv_color_make(4, 9, 16), 0);
         }
-        SetupPointerCursor();
         var fontPath = Path.Combine(AppContext.BaseDirectory, "assets", "fonts", "NotoSansSC-Regular.otf");
-        if (!File.Exists(fontPath)) return;
-        var root = (lv_obj_t*)GetLvglHandle(this);
-        if (root == null) return;
-        var fonts = new Dictionary<float, IntPtr>();
-        foreach (var pt in _fontSizes.Values.Distinct())
-        {
-            var manager = LvglFontHelper.ApplyManagedFont(root, fontPath, pt, 72f, null, out var font, out _);
-            if (manager != null)
-            {
-                _fontManagers.Add(manager);
-                fonts[pt] = (IntPtr)font;
-            }
-        }
-        foreach (var pair in _fontSizes)
-        {
-            var handle = GetLvglHandle(pair.Key);
-            if (handle == 0 || !fonts.TryGetValue(pair.Value, out var fontPtr)) continue;
-            var font = (lv_font_t*)fontPtr;
-            var obj = (lv_obj_t*)handle;
-            lv_obj_set_style_text_font(obj, font, 0);
-            if (pair.Key is Button)
-            {
-                var child = lv_obj_get_child(obj, 0);
-                if (child != null) lv_obj_set_style_text_font(child, font, 0);
-            }
-        }
+        if (File.Exists(fontPath)) LoadTinyFonts(fontPath);
         _fontsApplied = true;
+        if (_fontsByPx.Count > 0)
+        {
+            _splashStartMs = Environment.TickCount64;
+            CreateSplash();
+        }
+        // Cursor must be created last so it stays above the splash on sys layer.
+        var indev = lv_indev_get_next(null);
+        if (indev != null && Program.PointerIsRelative)
+            NativePointer.Install(indev, Program.PointerDevice, _fbWidth, _fbHeight);
+        SetupPointerCursor();
+    }
+
+    private unsafe void LoadTinyFonts(string fontPath)
+    {
+        _fontBytes = File.ReadAllBytes(fontPath);
+        _fontPin = GCHandle.Alloc(_fontBytes, GCHandleType.Pinned);
+        byte* data = (byte*)_fontPin.AddrOfPinnedObject();
+        foreach (float px in s_fontBuckets)
+        {
+            int size = (int)MathF.Round(px);
+            var font = lv_tiny_ttf_create_data_ex(data, (nuint)_fontBytes.Length, size, (int)lv_font_kerning_t.LV_FONT_KERNING_NONE, 96);
+            if (font == null)
+            {
+                Console.Error.WriteLine($"lvglsharp-demo: tiny_ttf create failed for {size}px");
+                continue;
+            }
+            _fontsByPx[size] = (nint)font;
+            foreach (var pair in _fontSizes)
+            {
+                if (Math.Abs(pair.Value - px) > 0.0001f) continue;
+                var handle = GetLvglHandle(pair.Key);
+                if (handle == 0) continue;
+                var obj = (lv_obj_t*)handle;
+                lv_obj_set_style_text_font(obj, font, 0);
+                if (pair.Key is Button)
+                {
+                    var child = lv_obj_get_child(obj, 0);
+                    if (child != null) lv_obj_set_style_text_font(child, font, 0);
+                }
+            }
+        }
+    }
+
+    private nint FontFor(int px) => _fontsByPx.TryGetValue(px, out var font) ? font : 0;
+
+    private unsafe void CreateSplash()
+    {
+        var layer = lv_layer_sys();
+        var panel = lv_obj_create(layer);
+        lv_obj_set_pos(panel, 0, 0);
+        lv_obj_set_size(panel, _fbWidth, _fbHeight);
+        lv_obj_set_style_bg_color(panel, lv_color_make(4, 9, 16), 0);
+        lv_obj_set_style_bg_opa(panel, 255, 0);
+        lv_obj_set_style_border_width(panel, 0, 0);
+        lv_obj_set_style_radius(panel, 0, 0);
+        lv_obj_add_flag(panel, lv_obj_flag_t.LV_OBJ_FLAG_CLICKABLE);
+        _splashPanel = (nint)panel;
+
+        var title = lv_label_create(panel);
+        SetLvLabel(title, "LVGLSharp .NET 10");
+        var font36 = FontFor(36);
+        if (font36 != 0) lv_obj_set_style_text_font(title, (lv_font_t*)font36, 0);
+        lv_obj_set_style_text_color(title, lv_color_make(0, 255, 136), 0);
+        lv_obj_align(title, lv_align_t.LV_ALIGN_CENTER, 0, -48);
+
+        var sub = lv_label_create(panel);
+        SetLvLabel(sub, "STM32MP135F  |  OpenSTLinux 6.6  |  Yocto");
+        var font17 = FontFor(17);
+        if (font17 != 0) lv_obj_set_style_text_font(sub, (lv_font_t*)font17, 0);
+        lv_obj_set_style_text_color(sub, lv_color_make(143, 166, 196), 0);
+        lv_obj_align(sub, lv_align_t.LV_ALIGN_CENTER, 0, -2);
+
+        var barBg = lv_obj_create(panel);
+        lv_obj_set_size(barBg, 360, 8);
+        lv_obj_align(barBg, lv_align_t.LV_ALIGN_CENTER, 0, 38);
+        lv_obj_set_style_bg_color(barBg, lv_color_make(17, 33, 55), 0);
+        lv_obj_set_style_bg_opa(barBg, 255, 0);
+        lv_obj_set_style_radius(barBg, 4, 0);
+        lv_obj_set_style_border_width(barBg, 0, 0);
+
+        var bar = lv_obj_create(barBg);
+        lv_obj_set_pos(bar, 0, 0);
+        lv_obj_set_size(bar, 4, 8);
+        lv_obj_set_style_bg_color(bar, lv_color_make(0, 255, 136), 0);
+        lv_obj_set_style_bg_opa(bar, 255, 0);
+        lv_obj_set_style_radius(bar, 4, 0);
+        lv_obj_set_style_border_width(bar, 0, 0);
+        _splashBar = (nint)bar;
+
+        var status = lv_label_create(panel);
+        _splashText = (nint)status;
+        SetLvLabel(status, "Starting");
+        var font10 = FontFor(10);
+        if (font10 != 0) lv_obj_set_style_text_font(status, (lv_font_t*)font10, 0);
+        lv_obj_set_style_text_color(status, lv_color_make(94, 116, 144), 0);
+        lv_obj_align(status, lv_align_t.LV_ALIGN_CENTER, 0, 66);
+    }
+
+    private unsafe void UpdateSplashAnimation()
+    {
+        if (_splashPanel == 0) return;
+        long elapsed = Environment.TickCount64 - _splashStartMs;
+        float t = Math.Clamp(elapsed / (float)SplashMinMs, 0f, 1f);
+        float eased = 1f - (1f - t) * (1f - t) * (1f - t);
+        int w = Math.Max(4, (int)Math.Round(360f * eased));
+        if (w != _splashLastBarW)
+        {
+            lv_obj_set_width((lv_obj_t*)_splashBar, w);
+            _splashLastBarW = w;
+        }
+        int dots = (int)(Math.Max(0, elapsed) / 180) % 4;
+        if (dots != _splashLastDots)
+        {
+            SetLvLabel((lv_obj_t*)_splashText, "Starting" + new string('.', dots));
+            _splashLastDots = dots;
+        }
+        if (elapsed >= SplashMinMs)
+        {
+            lv_obj_delete((lv_obj_t*)_splashPanel);
+            _splashPanel = _splashBar = _splashText = 0;
+        }
+    }
+
+    private static unsafe void SetLvLabel(lv_obj_t* label, string text)
+    {
+        var bytes = Encoding.UTF8.GetBytes(text + "\0");
+        fixed (byte* p = bytes) lv_label_set_text(label, p);
     }
 
     private void AddStatusCard(float x, float y, float w, float h, string title, string value, string sub, Color accent)

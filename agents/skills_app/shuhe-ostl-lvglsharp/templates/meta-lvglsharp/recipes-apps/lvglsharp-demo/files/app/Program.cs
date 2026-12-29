@@ -7,6 +7,9 @@ namespace LvglSharpDemo;
 
 internal static class Program
 {
+    internal static string PointerDevice = "/dev/input/event0";
+    internal static bool PointerIsRelative;
+
     [STAThread]
     private static void Main()
     {
@@ -18,6 +21,8 @@ internal static class Program
             // FrameBufferView defaults to /dev/input/event0, which on V10 is gpio-keys;
             // pick the actual mouse/touch event device from /proc/bus/input/devices.
             var pointer = FindPointerDevice();
+            PointerDevice = pointer;
+            PointerIsRelative = IsRelativeDevice(pointer);
             Console.WriteLine($"lvglsharp-demo: framebuffer=/dev/fb0 pointer={pointer}");
             Application.UseRuntime(_ => new FrameBufferView("/dev/fb0", pointer, 72f));
             Application.Run(new MainForm());
@@ -67,5 +72,22 @@ internal static class Program
             Console.Error.WriteLine("lvglsharp-demo: pointer detection failed: " + ex.Message);
         }
         return "/dev/input/event0";
+    }
+
+    private static bool IsRelativeDevice(string path)
+    {
+        try
+        {
+            var name = Path.GetFileName(path);
+            var relPath = $"/sys/class/input/{name}/device/capabilities/rel";
+            if (!File.Exists(relPath)) return true;
+            var text = File.ReadAllText(relPath).Trim();
+            if (text.StartsWith("0x", StringComparison.OrdinalIgnoreCase)) text = text.Substring(2);
+            return ulong.TryParse(text, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var bits) && bits != 0;
+        }
+        catch
+        {
+            return true;
+        }
     }
 }

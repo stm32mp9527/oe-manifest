@@ -1,7 +1,7 @@
 # 初始化 repo
 
 > 本文命令均使用当前目录或 `<ROOT>` / `<BUILD>` 相对路径，不依赖某台电脑的绝对路径。
-> 给 V10/GK 自研板添加 .NET 图形程序 + 开机自启，优先直接使用
+> 给 V10/GK 自研板添加 .NET 图形程序 + 仪表盘 06 入口（可选开机自启），优先直接使用
 > `REPRODUCE_V10_LVGLSHARP.md` 和 `agents/skills_app/shuhe-ostl-lvglsharp/`。
 > 标准 `meta-st` 的 5 个 machine 不是我们的 V10/GK；自研板 machine 在
 > `meta-mp135`（由 LVGLSharp skill 模板提供，`install-layer.sh` 负责落地）。
@@ -104,10 +104,10 @@ sh .repo/manifests/agents/setup.sh   # 注册 agents/skills_*/* 到 ~/.config/op
 | `skills_core/shuhe-ostl-deploy` | OpenSTLinux/MP13 部署、板卡适配 |
 | `skills_core/shuhe-gk-mp135-fastboot` | GK MP135 fastboot/Logo/板测（实验室记录） |
 | `skills_app/shuhe-ostl-app` | 上层 C 应用开发 |
-| `skills_app/shuhe-ostl-lvglsharp` | **LVGLSharp .NET 10 图形程序 + 开机自启（含完整 layer/离线 NuGet/脚本）** |
+| `skills_app/shuhe-ostl-lvglsharp` | **LVGLSharp .NET 10 图形程序 + 仪表盘 06 入口（含完整 layer/离线 NuGet/脚本）** |
 | `skills_mp2/shuhe-ostl-mp2` | STM32MP2 |
 
-## 示例：给 STM32MP13 添加 .NET 图形程序 + 开机自启（LVGLSharp）
+## 示例：给 STM32MP13 添加 .NET 图形程序 + 仪表盘 06 入口（LVGLSharp）
 
 ```bash
 cd .repo/manifests/agents/skills_app/shuhe-ostl-lvglsharp/templates/scripts
@@ -116,7 +116,7 @@ cd .repo/manifests/agents/skills_app/shuhe-ostl-lvglsharp/templates/scripts
 ./build.sh                 # bitbake lvglsharp-demo（--image 可同时编 shuhe-test-image-core）
 # 在能 ssh 板子的机器执行（BOARD_HOST 必填，换成实际 V10 IP）：
 export BOARD_HOST=root@<V10-IP>
-./deploy.sh                # 上传 .deb 并 enable/restart
+./deploy.sh                # 上传 .deb，保持默认仪表盘 06 入口（service disabled）
 ./verify.sh --reboot       # 重启后检查自启、进程、journal、fb0
 ./capture.sh ./fb0.png     # 读取 /dev/fb0 转 PNG 目视确认界面
 ```

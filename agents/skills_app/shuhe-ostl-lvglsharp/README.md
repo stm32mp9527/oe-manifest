@@ -1,6 +1,6 @@
 # shuhe-ostl-lvglsharp
 
-STM32MP13（OpenSTLinux scarthgap）添加 **.NET 10 + LVGLSharp 图形程序 + systemd 开机自启** 的 AI skill。
+STM32MP13（OpenSTLinux scarthgap）添加 **.NET 10 + LVGLSharp 图形程序 + V10 仪表盘 `06 LVGLSharp` 入口**（可选 systemd 开机自启）的 AI skill。
 
 - 入口手册：[`SKILL.md`](SKILL.md)
 - 模板：`templates/meta-lvglsharp/`（可直接复制的 Yocto layer，含 C# 源码、离线 NuGet、字符子集字体、
@@ -9,8 +9,8 @@ STM32MP13（OpenSTLinux scarthgap）添加 **.NET 10 + LVGLSharp 图形程序 + 
   - `bootstrap-dotnet.sh` 安装/检查 .NET 10 SDK
   - `install-layer.sh` 复制 layer 到工作区并加入 `bblayers.conf`
   - `build.sh [--image]` `bitbake lvglsharp-demo`（可选同时构建 `shuhe-test-image-core`）
-  - `deploy.sh [deb]` md5 校验上传 `.deb` 到板 `/root`，`dpkg -i --force-depends`，enable + restart
-  - `verify.sh [--reboot]` 检查 service/进程/字体/日志/fb；`--reboot` 验证重启自启
+  - `deploy.sh [deb]` md5 校验上传 `.deb` 到板 `/root`，`dpkg -i --force-depends`，设 service disabled 并回仪表盘
+  - `verify.sh [--reboot]` 检查 cmdline/背光/仪表盘/服务默认 disabled，按 06 入口启动应用并检查 service/进程/字体/日志/fb
   - `capture.sh [png]` 通过 ssh 读取 `/dev/fb0`（按真实 stride/RGB565）转 PNG
   - `subset-font.sh` 从 `fonts-src/NotoSansSC-Regular.otf` 按源码字符生成 46KB 子集字体
   - `run-all.sh [build|all]` 默认只做 bootstrap → install → build；`all` 再加上 deploy → verify --reboot
@@ -27,7 +27,7 @@ cd .repo/manifests/agents/skills_app/shuhe-ostl-lvglsharp/templates/scripts
 ./build.sh           # bitbake lvglsharp-demo（V10: MACHINE=mp13xsip-v10-adc；缺 SDK 时也会自动 bootstrap）
 # 在能 ssh 板子的机器上（BOARD_HOST 必填，换成你的 V10 IP）：
 export BOARD_HOST=root@<V10-IP>
-./deploy.sh          # 把 build-container 的 deb 传到 board 并 enable/restart
+./deploy.sh          # 把 build-container 的 deb 传到 board；默认保持 service disabled + 仪表盘 06 入口
 ./verify.sh --reboot
 ./capture.sh ./fb0.png
 ```
@@ -56,8 +56,8 @@ export BOARD_HOST=root@<V10-IP>
 
 ```bash
 sh .repo/manifests/agents/setup.sh   # 把 agents/skills_*/* 注册到 ~/.config/opencode/skills
-# 然后对 AI 说：“给 stm32mp13 板子添加一个 .NET 图形程序并开机自启动，用 LVGLSharp”
-# AI 读 SKILL.md，按 templates/scripts/ 完成 layer -> bitbake -> deb -> 部署 -> 重启自启 -> 抓屏验证。
+# 然后对 AI 说：“给 stm32mp13 板子添加一个 .NET 图形程序并从仪表盘进入，用 LVGLSharp”
+# AI 读 SKILL.md，按 templates/scripts/ 完成 layer -> bitbake -> 完整镜像/部署 -> 仪表盘 06 -> 退出回仪表盘 -> 抓屏验证。
 ```
 
 关键实测结论：
@@ -67,18 +67,16 @@ sh .repo/manifests/agents/setup.sh   # 把 agents/skills_*/* 注册到 ~/.config
   `LV_MEM_SIZE=512KB` 重编，recipe 安装时覆盖 NuGet 原包，App 代码不再自定义 framebuffer backend。
 - 板子只有 256MB RAM：8.1MB 全量字体会被 11 个字号各拷贝一份导致 OOM/thrash；必须用 46KB 子集字体。
 - 离线 NuGet feed 中 `lvglsharp.core.9.5.1.nupkg` 已打字体 Y 原点补丁；不要覆盖为原版。
-- V10 旧 `mp13-dashboard` 由 unit 的 `ExecStartPre=-/usr/bin/v10-dashboard-stop` 关闭。
-- 输入：自动从 `/proc/bus/input/devices` 选择 pointer 设备（V10 为 `event1` Logitech USB mouse，`event0` 是 gpio-keys），
-  LVGL sys layer 显示可见光标；界面有 `SEND EVENT` 与 `退出 EXIT` 按钮，退出清屏并保持停止，重启后仍直接进入 .NET 10。
-- 旧 .NET 8 demo（`/root/dotnet-demo*`、`v10-dotnet-demo`、旧 dashboard `.NET DEMO` 按钮）已从模板移除；
-  image bbappend 与 `deploy.sh` 会清理旧 rootfs/板端残留。
+- **完整镜像启动链路（2026-12-29 修复）**：V10 `init=/usr/bin/v10-early-init`（GK 才用 `gk-early-init`，由 `MP135_EARLY_INIT` 按 machine 生成）；`v10-demo-assets` 编译安装 early-init/dashboard-stop/resume/run、面板脚本与 `/etc/v10-panel-flip`；V10 DTS 默认背光 0，由 early-init 在 fb0 就绪后写 brightness=2；默认只由 early-init supervisor 拉起唯一 dashboard，`mp13-dashboard.service` 和 `lvglsharp-demo.service` 都不 enabled。完整镜像必须烧空白 eMMC 验证。
+- **默认交互**：开机进仪表盘，右上角 `06 LVGLSharp` 启动 `lvglsharp-demo.service`；service 的 `ExecStartPre=-/usr/bin/v10-dashboard-stop` 暂停旧 dashboard；应用退出调用 `/usr/bin/v10-dashboard-resume` 回到仪表盘；旧 .NET 8 入口/残留已清理。
+- **字体/性能**：重建 `liblvgl.so` 开 `LV_USE_TINY_TTF=1` + 512KB heap，应用用 5 个字号桶 tiny_ttf，首帧约 1–2s；service 设 `LVGLSHARP_DISABLE_CUSTOM_FONT=1`。
+- **输入**：`NativePointer.cs` 直接读相对鼠标设备（V10 `/dev/input/event1`）注入 LVGL `lv_indev_set_read_cb()`，全屏 X/Y 移动和点击可用；界面有 `SEND EVENT`（计数+HELLO SHUHE 切换）和 `退出 EXIT`。
 - 离线 feed 中的 `lvglsharp.core.9.5.1.nupkg` 是在 **9.5.1 原源码 commit fd0a904（tag v9.5.1.0）**
   上打字体补丁后重编的（与 9.5.1 Interop ABI 一致）。用 master 源码重编 Core 曾导致运行 10–60s
   随机 `status=4/ILL`/`11/SEGV`（native 内存被写坏），已定位并修复；重编 Core 必须用 9.5.1 源码。
 - `lvglsharp-demo.service` 设 `DOTNET_TieredCompilation=0`（ReadyToRun 应用，减少启动期后台 JIT 负担）。
 - 实测（2026-12-29，512KB heap + 标准 `FrameBufferView`，V10）：`bitbake lvglsharp-demo` 产出
   `lvglsharp-demo_1.0-r0.2_armhf.deb`；部署到 V10 后 `/opt/lvglsharp-demo/liblvgl.so` 确认为
-  `sha256=9a55360a...` 重建库，service active/enabled，重启自启验证通过，抓屏 800×480 16bpp
+  `sha256=...` 重建库；当前默认 UX 已改为仪表盘开机 + 06 入口（service disabled），完整镜像需空白 eMMC 烧录验证，抓屏 800×480
   296 colors，journal 内存峰值约 27.3MB。
-- 此前版本（自定义 `FbDevView`）也已在 V10 验证：`lvglsharp-demo_1.0-r0.0` 部署后 service
-  active/enabled、抓屏 800×480 正常、重启自启/无崩溃通过，稳态 CPU 约 10–15%；GK 未上板验证。
+- 此前版本（自定义 `FbDevView`）也已在 V10 验证：部署后抓屏 800×480 正常、无崩溃通过，稳态 CPU 约 10–15%；GK 未上板验证。

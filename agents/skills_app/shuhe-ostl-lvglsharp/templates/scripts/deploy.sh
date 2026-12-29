@@ -48,10 +48,18 @@ else
 fi
 rm -f /root/lvglsharp-demo.deb
 systemctl daemon-reload
-systemctl enable lvglsharp-demo.service >/dev/null
+# Default UX: keep the V10 dashboard on boot; dashboard 06 LVGLSharp starts the app on demand.
+systemctl disable lvglsharp-demo.service >/dev/null 2>&1 || true
 systemctl reset-failed lvglsharp-demo.service 2>/dev/null || true
-systemctl restart lvglsharp-demo.service
-sleep 3
-systemctl is-active lvglsharp-demo.service
+if [ -x /usr/bin/v10-dashboard-resume ]; then
+  systemctl stop lvglsharp-demo.service 2>/dev/null || true
+  /usr/bin/v10-dashboard-resume
+  sleep 2
+  echo "[ok] dashboard running with 06 LVGLSharp entry"
+else
+  systemctl restart lvglsharp-demo.service
+  sleep 3
+  systemctl is-active lvglsharp-demo.service
+fi
 '
 echo "[ok] deployed; run verify.sh [--reboot] to validate autostart"

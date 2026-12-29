@@ -1,5 +1,7 @@
 [Unit]
 Description=LVGLSharp .NET graphical demo (framebuffer)
+# Normally launched on demand by the V10 dashboard 06 button; not enabled at boot
+# by default. Enable manually only if boot autostart is explicitly required.
 After=local-fs.target systemd-udev-trigger.service systemd-tmpfiles-setup.service
 Conflicts=getty@tty1.service
 
@@ -11,6 +13,9 @@ WorkingDirectory=/opt/lvglsharp-demo
 # the leading '-' makes this a no-op on stock OpenSTLinux images without it.
 ExecStartPre=-/usr/bin/v10-dashboard-stop
 Environment=LVGLSHARP_LINUX_HOST=fb
+# Use LVGL tiny_ttf for the UI fonts; skip LVGLSharp managed SixLabors font
+# loading (much faster glyph rasterization on the single Cortex-A7).
+Environment=LVGLSHARP_DISABLE_CUSTOM_FONT=1
 Environment=TMPDIR=/var/tmp
 Environment=DOTNET_ROOT=/opt/lvglsharp-demo
 # The app is published ReadyToRun; disabling tiered re-JIT avoids extra

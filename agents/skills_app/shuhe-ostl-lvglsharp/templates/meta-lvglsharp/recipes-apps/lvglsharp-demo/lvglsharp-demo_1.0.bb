@@ -21,7 +21,9 @@ LVGLSHARP_DOTNET ?= "${@os.path.join(os.environ.get('DOTNET_ROOT') or os.path.jo
 
 inherit systemd
 SYSTEMD_SERVICE:${PN} = "lvglsharp-demo.service"
-SYSTEMD_AUTO_ENABLE:${PN} = "enable"
+# Default UX: boot to the V10 dashboard; the 06 button starts this service on demand.
+# Enable the unit manually (systemctl enable lvglsharp-demo.service) if autostart is required.
+SYSTEMD_AUTO_ENABLE:${PN} = "disable"
 
 do_compile() {
     if [ ! -x "${LVGLSHARP_DOTNET}" ]; then

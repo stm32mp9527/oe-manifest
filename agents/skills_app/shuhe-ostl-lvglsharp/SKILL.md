@@ -1,7 +1,7 @@
 ---
 name: shuhe-ostl-lvglsharp
 description: |
-  STM32MP1 OpenSTLinux（STM32MP13 系列）添加 .NET 10 图形程序 + 开机自动启动的 AI 工作手册：
+  STM32MP1 OpenSTLinux（STM32MP13 系列）添加 .NET 10 图形程序 + 仪表盘 06 入口（可选开机自启）的 AI 工作手册：
   使用 LVGLSharp（https://gitee.com/IoTSharp/LVGLSharp）直写 /dev/fb0（FrameBuffer），
   以标准 Yocto layer / recipe / systemd service / image bbappend 方式集成；
   模板自带离线 NuGet 源、字体子集、补丁、部署/抓屏脚本，克隆/同步本仓库后可直接复现。
@@ -10,7 +10,7 @@ description: |
   STM32MP135F 显示 demo、AI 给板子加 .NET 程序。
 ---
 
-# shuhe-ostl-lvglsharp — STM32MP13 + LVGLSharp .NET 图形程序 + 开机自启
+# shuhe-ostl-lvglsharp — STM32MP13 + LVGLSharp .NET 图形程序 + 仪表盘 06 入口
 
 > 所有模板都在本目录 `templates/` 内，**不依赖外部 layer 文档或 layer 里的副本**。
 > 适用：STM32MP13 系列 OpenSTLinux 板（有 `/dev/fb0` 的 16bpp RGB565 framebuffer；
@@ -18,26 +18,26 @@ description: |
 
 ## 0. 目标与铁律
 
-目标：用 **符合 Yocto 开发模式** 的方式，把一个 **.NET 10 + LVGLSharp** 的全屏图形程序装进板子并 **开机自动启动**：
+目标：用 **符合 Yocto 开发模式** 的方式，把一个 **.NET 10 + LVGLSharp** 的全屏图形程序装进板子，并可从 V10 仪表盘的 **`06 LVGLSharp`** 入口启动（默认不开机自启；如项目明确要求，可手动 enable service 作为可选开机自启）：
 
 1. 必须落成 **独立 layer `meta-lvglsharp`**（`conf/layer.conf` + recipe + systemd unit + image bbappend），
    不要在 rootfs 上手改文件冒充交付；部署可以用 `dpkg -i --force-depends` 把 bitbake 产出的 `.deb` 装上板做验证。
 2. 应用是 **自包含 .NET 10（linux-arm，ReadyToRun）** 发布产物，安装到 `/opt/lvglsharp-demo`，
-   由 `lvglsharp-demo.service` 启动（`WantedBy=multi-user.target`，`Restart=on-failure`；主动退出后保持停止，重启板子会重新启动）。
+   由 `lvglsharp-demo.service` 启动（`Restart=on-failure`；默认 `SYSTEMD_AUTO_ENABLE=disable`，开机进仪表盘，右上角 `06 LVGLSharp` 按钮启动 service；应用内“退出 EXIT”调用 `v10-dashboard-resume` 回到仪表盘）。
 3. 直接写 `/dev/fb0`（RGB565，按 `stride` 逐行拷贝），不依赖 X11 / Wayland / Qt / SDL / 桌面环境。
 4. 构建使用 **离线 NuGet 源**（`templates/.../files/nuget/`），不依赖在线下载；
    构建 host 需要 .NET 10 SDK（`scripts/bootstrap-dotnet.sh` 可自动装到 `~/.dotnet`）。
-5. **使用重建的 `liblvgl.so`（增大 `LV_MEM_SIZE` 到 512 KiB）+ 标准 `FrameBufferView`**：
+5. **使用重建的 `liblvgl.so`（`LV_MEM_SIZE=512 KiB` + `LV_USE_TINY_TTF=1`）+ 标准 `FrameBufferView`**：
    上游 `LVGLSharp.Native 9.5.1` 的 `liblvgl.so` 以 `LV_MEM_SIZE = 64 KiB` 编译，而
    `LVGLSharp.Runtime.Linux.FrameBufferView` 走 `lv_linux_fbdev_set_file`，fbdev 驱动需要
    `lv_malloc` 60 行绘制缓冲（800×480 RGB565 = 96 KiB，1280×720 = 154 KiB），分配失败会触发
    `LV_ASSERT_HANDLER` 死循环。模板自带从 LVGLSharp `v9.5.1.0`（`fd0a904`）原源码重编的
-   `files/lvgl-native/liblvgl.so`，**唯一改动是 `LV_MEM_SIZE` 64 KiB → 512 KiB**，recipe 安装时覆盖
+   `files/lvgl-native/liblvgl.so`，配置改动为 `LV_MEM_SIZE` 64 KiB → 512 KiB 且 `LV_USE_TINY_TTF=1`，recipe 安装时覆盖
    NuGet 自带的 `liblvgl.so`；应用直接用 `Application.UseRuntime(_ => new FrameBufferView())`。
+   UI 字体走 LVGL 内置 tiny_ttf（stb_truetype），service 设 `LVGLSHARP_DISABLE_CUSTOM_FONT=1` 跳过低效的 SixLabors 托管字体路径。
    升级 LVGLSharp 时需要按同版本源码重编并保留该改动（见 `files/lvgl-native/README.md`）。
-6. 字体：不要直接加载 8.1MB 全量 NotoSansSC 给每个字号各建一个 `SixLaborsFontManager`
-   （11 个字号 × 8.1MB 会把 256MB 内存的板子打爆并反复读 eMMC 2.6GB thrash）。
-   模板的 `assets/fonts/NotoSansSC-Regular.otf` 是按 C# 源码用到的字符生成的 **~46KB 子集**；
+6. 字体：模板的 `assets/fonts/NotoSansSC-Regular.otf` 是按 C# 源码用到的字符生成的 **~46KB 子集**，
+   启动时用 `lv_tiny_ttf_create_data_ex()` 固定成 5 个字号桶（8/10/17/21/36px），首帧约 1–2s；
    全量字体留在 `files/fonts-src/NotoSansSC-Regular.otf`，改完中文文案后跑 `scripts/subset-font.sh` 重新生成。
 7. **NuGet 版 `LVGLSharp.Core 9.5.1` 的托管字形绘制有 Y 原点 bug（文字空白/小点）**：
    离线 feed 里的 `lvglsharp.core.9.5.1.nupkg` 已在 **9.5.1 原始源码（tag v9.5.1.0 / commit
@@ -48,17 +48,15 @@ description: |
    开机 10–60s 内随机崩溃）——这是踩过的坑，不要用 master 重编的 Core。
 8. 不要为了本功能改 kernel / U-Boot / TF-A / OP-TEE / DTS / pinctrl / 分区；
    如果板子没有 `/dev/fb0`（只有 DRM/Weston，如 STM32MP135F-DK），先停下来说明需要 framebuffer 或 Wayland/SDL 方案，不要强跑。
-9. MP13xSIP V10 的 `/usr/bin/v10-early-init` 会在 `/dev/fb0` 上拉一个旧 `mp13-dashboard`；
-   模板 service 已加 `ExecStartPre=-/usr/bin/v10-dashboard-stop`（创建 `/dev/v10-dashboard.stop` 并停旧 dashboard，
-   普通 OpenSTLinux 镜像无此文件时自动忽略），保证开机后由 LVGLSharp 接管屏幕。
-10. 必须上板验证：`systemctl is-active/is-enabled` + 进程 + `/dev/fb0` 抓屏 PNG + **重启后仍自启**。
+9. MP13xSIP V10 完整镜像由模板 `meta-mp135` 提供：kernel `init=/usr/bin/v10-early-init`，`v10-demo-assets` 安装 early-init/dashboard supervisor/stop/resume 等，early-init 点亮背光（DTS 默认 0）并拉起唯一 `mp13-dashboard`；`mp13-dashboard.service` 和 `lvglsharp-demo.service` 默认都不 enabled。
+   仪表盘右上角 `06 LVGLSharp` 调用 `systemctl --no-block start lvglsharp-demo.service`；service 的 `ExecStartPre=-/usr/bin/v10-dashboard-stop` 暂停 dashboard supervisor；应用退出时调用 `v10-dashboard-resume` 恢复仪表盘。
+10. 必须上板验证：默认启动进入带 `06 LVGLSharp` 的仪表盘 + 背光正常 + 点击 06 后 `systemctl is-active`/进程/`/dev/fb0` 抓屏正常 + 退出回仪表盘；完整镜像需从空白 eMMC 烧录验证。
 11. **鼠标/触摸输入与退出机制**：
     - `Program.cs` 读取 `/proc/bus/input/devices`，选择带 REL/ABS 能力的 pointer event 传给
       `FrameBufferView("/dev/fb0", pointer, 72f)`（V10 上 `event0` 是 gpio-keys，`event1` 才是
       Logitech USB mouse；可用 `LVGLSHARP_POINTER_DEVICE` 覆盖调试）。
-    - `MainForm` 在 LVGL sys layer 创建可见光标；`SEND EVENT` 按钮用于验证点击事件；
-      `退出 EXIT` 按钮清空 `/dev/fb0` 后正常退出（unit 为 `Restart=on-failure`，不会自动拉起，
-      也不会恢复旧 dashboard/.NET 8；重启板子后仍直接进入本 .NET 10 界面）。
+    - `MainForm` 在 LVGL sys layer 创建可见光标；对 V10 相对鼠标用 `NativePointer.cs` 直接读 `/dev/input/event1` 并 `lv_indev_set_read_cb()` 注入（解决仅 X 卡最左列的问题）；绝对设备走原 evdev 路径。
+    - `SEND EVENT` 按钮用于验证点击事件；`退出 EXIT` 调用 `/usr/bin/v10-dashboard-resume`（不存在时清屏回退）后正常退出，回到仪表盘。
 12. **不要保留旧 .NET 8 demo**：模板已删除 `v10-dotnet-demo`/`dotnet-demo-play.sh` 及旧 dashboard
     的 `.NET DEMO` 按钮；`meta-lvglsharp` 的 image bbappend 在 rootfs 后处理里清理
     `/root/dotnet-demo*`，`deploy.sh` 也会在部署时清理旧 rootfs 中的同名残留。
@@ -129,7 +127,7 @@ cd <ROOT>/.repo/manifests/agents/skills_app/shuhe-ostl-lvglsharp/templates/scrip
 
 # 能访问板子的机器（BOARD_HOST 必填；换成实际 V10 IP）：
 export BOARD_HOST=root@<V10-IP>
-./deploy.sh [deb路径]      # 选最新 .deb；md5 校验上传到 /root；dpkg -i --force-depends；enable+restart
+./deploy.sh [deb路径]      # 选最新 .deb；md5 校验上传到 /root；dpkg -i --force-depends；保持 disabled 并回到仪表盘 06 入口
 ./verify.sh [--reboot]     # 检查 service/进程/字体/journal/fb；--reboot 自动重启并等板子回来验证自启
 ./capture.sh ./fb0.png    # 从板子 dd /dev/fb0（按真实 stride/16bpp RGB565）转 PNG 目视验证
 
@@ -140,8 +138,8 @@ export BOARD_HOST=root@<V10-IP>
 说明：
 - `deploy.sh` 用 `ssh 'cat > /root/lvglsharp-demo.deb'`（dropbear 无 sftp-server；板 `/tmp` 小，放 `/root`），
   上传后两端比对 md5，最多重试 3 次。
-- `verify.sh --reboot` 依赖重启后 `BOARD_HOST` 仍是同一 IP（若板端没有持久化该 IP，请用实际持久化 IP 或通过串口重新配置）。
-- 开机后到首帧约 5–8s（11 个字号字体初始化 + 首帧字形栅格化，Cortex-A7 单核），随后稳态 CPU 约 10–20%。
+- `verify.sh --reboot` 依赖重启后 `BOARD_HOST` 仍是同一 IP（若板端没有持久化该 IP，请用实际持久化 IP 或通过串口重新配置）；它会核对 `init=/usr/bin/v10-early-init`、背光亮度、默认仪表盘/服务 disabled 状态，然后按 06 入口等价方式启动 service 验证应用。
+- 应用首帧约 1–2s（tiny_ttf 5 个字号，splash 约 700ms），稳态 CPU 约 10–20%。
 - 如果改了源码/字体后重新出包：先在本地/容器 `subset-font.sh`（如改了中文文案），再 `build.sh`、
   `deploy.sh`、`verify.sh --reboot`、`capture.sh`。
 
@@ -217,16 +215,17 @@ templates/
    新增 NuGet 包要同时放进 `files/nuget/`。
 3. 重新 `install-layer.sh`（`FORCE_LAYER=1` 可强制刷新）→ `build.sh` → `deploy.sh` → `verify.sh --reboot` →
    `capture.sh`。改了 recipe 的 `SRC_URI`/版本后先 `bitbake -c clean lvglsharp-demo`。
-4. 无板预览可用 `LVGLSharp.Runtime.Headless` 的 `OffscreenView` 渲染 PNG，但最终必须上板验证 fb0 + 重启自启。
+4. 无板预览可用 `LVGLSharp.Runtime.Headless` 的 `OffscreenView` 渲染 PNG，但最终必须上板验证 fb0 + 仪表盘 06 入口/退出回仪表盘；完整镜像还需空白 eMMC 烧录验证。
 
 ## 5. 验收清单（已实测项）
 
 - [ ] `bitbake lvglsharp-demo` 成功，产出 `.../deploy/deb/.../lvglsharp-demo_1.0-r0.*_armhf.deb`；
 - [ ] `bitbake shuhe-test-image-core` 后 manifest 包含 `lvglsharp-demo`（集成验证，可选）；
-- [ ] 板端 `systemctl is-enabled lvglsharp-demo.service` = enabled，`is-active` = active；
-- [ ] `ps | grep "[l]vglsharp-demo"` 有进程；`journalctl -u lvglsharp-demo` 无异常退出循环；
-- [ ] `capture.sh` 抓出的 PNG 为预期的 800×480（V10）LVGLSharp 界面（中文/英文/时钟正常，非白屏）；GK 需另行上板验证 1280×720；
-- [ ] 重启后无需人工操作直接出现 LVGLSharp 界面（`verify.sh --reboot` 通过，旧 dashboard 被杀掉）；
+- [ ] 完整镜像（可选但推荐）：`bitbake shuhe-test-image-core` 新产物；`/proc/cmdline` 含 `init=/usr/bin/v10-early-init`；`/etc/systemd/system/basic.target.wants` 无 `mp13-dashboard.service`；rootfs 含 `v10-demo-assets`/`lcd-fix`/`lvglsharp-demo`；
+- [ ] 默认开机进入带 `06 LVGLSharp` 的仪表盘，背光亮度 > 0，仅一个 dashboard 进程；`systemctl is-enabled lvglsharp-demo.service` = disabled；
+- [ ] 点仪表盘 06（或 `verify.sh --reboot` 的等价启动）后 `lvglsharp-demo.service` active，`ps | grep "[l]vglsharp-demo"` 有进程；journal 无异常退出循环；
+- [ ] `退出 EXIT` 返回仪表盘（`mp13-dashboard` 恢复，不黑屏）；
+- [ ] `capture.sh` 抓出的 PNG 为预期的 800×480（V10）LVGLSharp 界面（中文/英文/时钟/HELLO SHUHE 正常，非白屏）；GK 需另行上板验证 1280×720；
 - [ ] 层改动在 `<ROOT>/layers/meta-lvglsharp`，`bblayers.conf` 包含该层；记录写清 board/IP、deb 路径、验证输出。
 
 ## 6. 常见故障
@@ -236,8 +235,9 @@ templates/
 | 全新电脑缺 `repo`/Yocto 依赖（`gcc`/`chrpath`/`python3-jinja2` 等） | 按 `REPRODUCE_V10_LVGLSHARP.md` §3.2 安装 Ubuntu 依赖并生成 `en_US.UTF-8` locale；不要假设共享构建机存在 |
 | `dotnet: not found` / `.NET SDK` 下载失败 | `build.sh` 会自动调用 `bootstrap-dotnet.sh`；若无法访问 `dot.net`，设置 `DOTNET_ROOT` 指向预装 .NET 10 SDK |
 | `BOARD_HOST is not set` | 部署/验证/抓屏必须显式设置 `export BOARD_HOST=root@<板子IP>`（脚本不再默认连接任何 IP） |
-| 鼠标移动/点击无反应 | 看 journal 的 `pointer=/dev/input/eventN`：V10 应选 `event1`（USB mouse），不要选 `event0`（gpio-keys）；确认 `pointer cursor created` 日志和 `LVGLSHARP_POINTER_DEVICE` 覆盖 |
-| 点退出后出现旧看板/.NET 8 按钮 | 旧版本曾调用 `v10-dashboard-resume`；当前模板已改为清屏后正常退出，并删除 `/root/dotnet-demo*` 及旧 dashboard `.NET DEMO` 源码，重新构建/部署即可 |
+| 鼠标移动/点击无反应 | 看 journal 的 `pointer=/dev/input/eventN`：V10 应选 `event1`（USB mouse），不要选 `event0`（gpio-keys）；确认 `native pointer reader started` / `pointer cursor created` 日志和 `LVGLSHARP_POINTER_DEVICE` 覆盖 |
+| 完整镜像 `init=/usr/bin/gk-early-init` 找不到 / 背光全黑 / 双 dashboard | 用最新模板刷新 `layers/meta-mp135` 重编完整镜像：V10 必须 `init=/usr/bin/v10-early-init`（`v10-demo-assets`），GK 才用 `gk-early-init`；默认只由 early-init supervisor 启动一个 dashboard，`mp13-dashboard.service`/`lvglsharp-demo.service` 都不 enabled |
+| 点退出直接黑屏 / 不能回仪表盘 | 需要新模板的 `onExitClicked`（调用 `v10-dashboard-resume`）和 `v10-demo-assets` 的 `/usr/bin/v10-dashboard-resume`；旧镜像/旧 deb 会清屏后退出 |
 | 进程 100% CPU、fb0 一直不刷新、停在 `lv_linux_fbdev_set_file` | 装了 NuGet 原版 64 KiB 堆的 `liblvgl.so`，装不下 fbdev 60 行缓冲（96/154 KiB）导致 `LV_ASSERT_HANDLER` 死循环；确认 `/opt/lvglsharp-demo/liblvgl.so` 是模板重建的 512 KiB 版本（recipe `do_install` 覆盖） |
 | 启动后内存 100+MB、eMMC 狂读、几秒/几十秒卡死 | 每个字号加载 8.1MB 全量 CJK 字体导致 OOM/页缓存 thrash；改用 `subset-font.sh` 生成的 46KB 子集；`fonts-src` 只在重新生成子集时用 |
 | 800×480 界面元素错位/文字被裁 | 坐标/字号没按 `_scale` 缩放；MainForm 需用 `P/S/TrackFont` 统一缩放，根屏幕/Form 背景在 MainForm 设深色 |

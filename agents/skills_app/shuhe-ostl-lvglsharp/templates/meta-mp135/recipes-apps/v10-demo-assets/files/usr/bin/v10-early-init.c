@@ -167,12 +167,22 @@ static void load_display_modules(void)
 
 static void enable_backlight(void)
 {
-    int fd = open("/sys/class/backlight/panel-backlight/brightness",
+    int fd = -1;
+    /* fb0 can be registered slightly before the backlight class device. */
+    for (int i = 0; i < 100; i++) {
+        fd = open("/sys/class/backlight/panel-backlight/brightness",
                   O_WRONLY);
+        if (fd >= 0)
+            break;
+        struct timespec ts = { 0, 20 * 1000000L };
+        nanosleep(&ts, NULL);
+    }
     if (fd >= 0) {
         /* Level 2/10 (PWM table 22/255): readable while keeping margin
            for 5V 1A supplies (level 3 could brown out on weak 0.7A
-           adapters when the backlight boost turns on). */
+           adapters when the backlight boost turns on).  The V10 DTS keeps
+           default-brightness-level=0 to avoid a boot flash, so this is the
+           authoritative backlight turn-on. */
         ssize_t r = write(fd, "2\n", 2);
         (void)r;
         close(fd);

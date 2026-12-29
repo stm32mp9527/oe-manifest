@@ -9,6 +9,8 @@
 # 新增板子时不要改本文件；本文件只放“所有自研板都一样”的设置。
 
 MP135_BOOTDEVICE ??= "emmc"
+# Kernel init= program installed by the board image (V10: /usr/bin/v10-early-init; GK: /usr/bin/gk-early-init).
+MP135_EARLY_INIT ??= ""
 MP135_DTS_DIR ??= "${MACHINE}"
 
 # 本板没有 WiFi/BT，也不要开机画面

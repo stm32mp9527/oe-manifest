@@ -25,3 +25,22 @@ do_compile() {
     ${CC} ${CFLAGS} ${LDFLAGS} -O2 -o v10-bootanim ${WORKDIR}/v10-bootanim.c -I${WORKDIR} -lm
     ${CC} ${CFLAGS} ${LDFLAGS} -O2 -o v10-uboot-bootdelay0 ${WORKDIR}/v10-uboot-bootdelay0.c
 }
+
+do_install() {
+    install -d ${D}${bindir}
+    install -m 0755 ${B}/v10-bootanim ${D}${bindir}/v10-bootanim
+    install -m 0755 ${B}/mp13-term ${D}${bindir}/mp13-term
+    install -m 0755 ${B}/mp13-logo ${D}${bindir}/mp13-logo
+    install -m 0755 ${B}/v10-uboot-bootdelay0 ${D}${bindir}/v10-uboot-bootdelay0
+    install -m 0755 ${B}/gk-sdr-radio ${D}${bindir}/gk-sdr-radio
+    install -m 0755 ${B}/mp13-video ${D}${bindir}/mp13-video
+}
+
+FILES:${PN} += " \
+    ${bindir}/v10-bootanim \
+    ${bindir}/mp13-term \
+    ${bindir}/mp13-logo \
+    ${bindir}/v10-uboot-bootdelay0 \
+    ${bindir}/gk-sdr-radio \
+    ${bindir}/mp13-video \
+"

@@ -64,8 +64,13 @@ Fast-boot iteration 2 (demoopt4):
   since FlashLayout keeps u-boot-env row = none.
 
 .NET demo button (demoopt6):
-- 旧 .NET 8 演示（`/root/dotnet-demo`、`/root/dotnet-demo-play.sh`、`v10-dotnet-demo` 配方源）
-  已移除；V10 的 .NET 演示改为 `meta-lvglsharp` 的 .NET 10 + LVGLSharp，开机由
-  `lvglsharp-demo.service` 直接启动并停止旧 dashboard。
+- 旧 .NET 8 演示（`/root/dotnet-demo`、`/root/dotnet-demo-play.sh`、`v10-dotnet-demo` 配方源）已移除；
+  V10 默认开机进仪表盘（`mp13-dashboard` 右上角 `06 LVGLSharp`），由该按钮按需启动
+  `meta-lvglsharp` 的 `lvglsharp-demo.service`（默认 disabled）；应用退出时调用
+  `/usr/bin/v10-dashboard-resume` 回到仪表盘。
+- `v10-demo-assets.bb` 编译安装 `/usr/bin/v10-early-init`、`v10-dashboard-{stop,resume,run}`（static ARM），
+  安装面板/仪表盘脚本、`/etc/v10-panel-flip`、systemd units 与 logo；V10 kernel `init=` 由
+  `MP135_EARLY_INIT=/usr/bin/v10-early-init` 控制。V10 DTS `default-brightness-level = <0>` 由
+  `v10-early-init` 写 `/sys/class/backlight/panel-backlight/brightness=2` 点亮。
 - Thermal trips raised further: kernel.dts cpu_alert 120000 / cpu_crit 125000
   (MP135 max junction 125 C); 7in/5in bootfs DTB updated separately.

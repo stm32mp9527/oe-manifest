@@ -16,7 +16,11 @@ S = "${WORKDIR}"
 
 inherit systemd
 
-SYSTEMD_SERVICE:${PN} = "mp13-dashboard.service time-sync.timer"
+# V10 boots mp13-dashboard from the /usr/bin/v10-early-init supervisor; the
+# systemd unit is kept installed as fallback (v10-dashboard-resume) but must
+# NOT be auto-enabled or it runs a second dashboard on /dev/fb0. Only enable
+# the clock-sync timer here.
+SYSTEMD_SERVICE:${PN} = "time-sync.timer"
 SYSTEMD_AUTO_ENABLE:${PN} = "enable"
 
 do_compile() {

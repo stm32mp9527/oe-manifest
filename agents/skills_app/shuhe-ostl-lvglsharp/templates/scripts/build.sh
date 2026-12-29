@@ -36,6 +36,17 @@ bitbake lvglsharp-demo
 DEB=$(ls -t "$BUILD_DIR"/tmp-glibc/deploy/deb/*/lvglsharp-demo_*.deb 2>/dev/null | grep -vE -- '-(dbg|dev)' | head -n 1 || true)
 [ -n "$DEB" ] && echo "[ok] package: $DEB"
 if [ "$WANT_IMAGE" = "1" ]; then
+  # Guard against stale meta-mp135 in an existing workspace (missing V10
+  # early-init/backlight/dashboard-entry fixes -> broken full image).
+  if [ "$BOARD_KIND" = "mp13xsip-v10" ]; then
+    if ! grep -q 'MP135_EARLY_INIT = "/usr/bin/v10-early-init"' "$YOCTO_ROOT/layers/meta-mp135/conf/machine/mp13xsip-v10.conf" 2>/dev/null || \
+       [ ! -f "$YOCTO_ROOT/layers/meta-mp135/recipes-apps/v10-demo-assets/v10-demo-assets.bb" ] || \
+       ! grep -q 'v10-demo-assets' "$YOCTO_ROOT/layers/meta-mp135/conf/machine/mp13xsip-v10.conf" 2>/dev/null; then
+      echo "ERROR: $YOCTO_ROOT/layers/meta-mp135 is stale (missing V10 v10-early-init/v10-demo-assets fixes)." >&2
+      echo "       Refresh it first: (cd $SCRIPT_DIR && FORCE_BOARD_LAYER=1 ./install-layer.sh)" >&2
+      exit 1
+    fi
+  fi
   echo "[..] building shuhe-test-image-core (includes lvglsharp-demo via bbappend)"
   bitbake shuhe-test-image-core
 fi

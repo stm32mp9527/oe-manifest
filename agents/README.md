@@ -12,7 +12,7 @@
 | Core OpenSTLinux / MP13 部署/板卡适配 | shuhe-ostl-deploy | `.repo/manifests/agents/skills_core/shuhe-ostl-deploy/` |
 | GK MP135 fastboot/Logo/板测（实验室记录） | shuhe-gk-mp135-fastboot | `.repo/manifests/agents/skills_core/shuhe-gk-mp135-fastboot/` |
 | 上层应用（任意领域） | shuhe-ostl-app | `.repo/manifests/agents/skills_app/shuhe-ostl-app/` |
-| **LVGLSharp .NET 图形程序 + 开机自启** | **shuhe-ostl-lvglsharp** | `.repo/manifests/agents/skills_app/shuhe-ostl-lvglsharp/` |
+| **LVGLSharp .NET 图形程序 + 仪表盘 06 入口** | **shuhe-ostl-lvglsharp** | `.repo/manifests/agents/skills_app/shuhe-ostl-lvglsharp/` |
 | STM32MP2 | shuhe-ostl-mp2 | `.repo/manifests/agents/skills_mp2/shuhe-ostl-mp2/` |
 
 结构约定：
