@@ -7,6 +7,7 @@ LIC_FILES_CHKSUM = "file://${COMMON_LICENSE_DIR}/MIT;md5=0835ade698e0bcf8506ecda
 SRC_URI = " \
     file://app \
     file://nuget \
+    file://lvgl-native \
     file://publish-dotnet.sh \
     file://lvglsharp-demo.service \
 "
@@ -37,6 +38,9 @@ do_compile() {
 do_install() {
     install -d ${D}/opt/lvglsharp-demo
     cp -a ${B}/app/. ${D}/opt/lvglsharp-demo/
+    # Replace NuGet's 64 KiB-heap liblvgl.so with the 512 KiB-heap rebuild
+    # so LVGLSharp.Runtime.Linux.FrameBufferView has enough heap for fbdev.
+    install -m 0755 ${WORKDIR}/lvgl-native/liblvgl.so ${D}/opt/lvglsharp-demo/liblvgl.so
     chmod 0755 ${D}/opt/lvglsharp-demo/lvglsharp-demo
     install -d ${D}${systemd_system_unitdir}
     install -m 0644 ${WORKDIR}/lvglsharp-demo.service ${D}${systemd_system_unitdir}/

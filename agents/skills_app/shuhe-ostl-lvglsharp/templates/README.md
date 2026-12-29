@@ -3,9 +3,10 @@
 - `meta-lvglsharp/`：完整 Yocto layer
   - `recipes-apps/lvglsharp-demo/lvglsharp-demo_1.0.bb`
   - `recipes-apps/lvglsharp-demo/files/app/`：C# .NET 10 + LVGLSharp.Forms + Runtime.Linux
-    - `FbDevView.cs`：自定义 `/dev/fb0` LVGL display（PARTIAL 模式，绕开 liblvgl 64KB 堆的 fbdev 死循环）
+    - `Program.cs`：使用 LVGLSharp 标准 `LVGLSharp.Runtime.Linux.FrameBufferView`（fbdev 后端）
     - `MainForm.cs`：1280×720 设计坐标随屏缩放、按需局部 invalidate、每 5 秒刷新慢变量
     - `assets/fonts/NotoSansSC-Regular.otf`：~46KB 字符子集（避免 256MB 板 OOM/thrash）
+  - `recipes-apps/lvglsharp-demo/files/lvgl-native/`：重建的 `liblvgl.so`（仅把 `LV_MEM_SIZE` 改为 512KB，修复 fbdev 缓冲分配失败）+ 构建说明/补丁
   - `recipes-apps/lvglsharp-demo/files/fonts-src/NotoSansSC-Regular.otf`：8.1MB 全量源字体
   - `recipes-apps/lvglsharp-demo/files/nuget/`：离线 NuGet 源（含修复版 LVGLSharp.Core 9.5.1）
   - `recipes-apps/lvglsharp-demo/files/lvglsharp-demo.service`：systemd unit（含 V10 dashboard stop）

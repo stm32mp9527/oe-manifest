@@ -202,6 +202,12 @@ public sealed class MainForm : Form
     private unsafe void ApplyCustomFonts()
     {
         if (_fontsApplied) return;
+        var screen = lv_scr_act();
+        if (screen != null)
+        {
+            lv_obj_set_style_bg_opa(screen, 255, 0);
+            lv_obj_set_style_bg_color(screen, lv_color_make(4, 9, 16), 0);
+        }
         var fontPath = Path.Combine(AppContext.BaseDirectory, "assets", "fonts", "NotoSansSC-Regular.otf");
         if (!File.Exists(fontPath)) return;
         var root = (lv_obj_t*)GetLvglHandle(this);

@@ -61,9 +61,10 @@ sh .repo/manifests/agents/setup.sh   # 把 agents/skills_*/* 注册到 ~/.config
 ```
 
 关键实测结论：
-- **不要用 `LVGLSharp.Runtime.Linux.FrameBufferView`**：`liblvgl.so` 内置 64KB 堆，
-  fbdev 驱动分配 60 行缓冲（800 宽 = 96KB）失败后 LV_ASSERT 死循环。模板 `FbDevView.cs`
-  用 `NativeMemory` 缓冲 + `LV_DISPLAY_RENDER_MODE_PARTIAL` 直写 `/dev/fb0` 绕过。
+- **使用重建的 `liblvgl.so`（`LV_MEM_SIZE` 64KB → 512KB）+ LVGLSharp 标准 `FrameBufferView`**：
+  LVGLSharp.Native 9.5.1 原包的 64KB 内置堆装不下 fbdev 驱动 60 行绘制缓冲（800 宽 = 96KB），
+  会触发 LV_ASSERT 死循环；模板的 `files/lvgl-native/liblvgl.so` 按 9.5.1 原源码只改
+  `LV_MEM_SIZE=512KB` 重编，recipe 安装时覆盖 NuGet 原包，App 代码不再自定义 framebuffer backend。
 - 板子只有 256MB RAM：8.1MB 全量字体会被 11 个字号各拷贝一份导致 OOM/thrash；必须用 46KB 子集字体。
 - 离线 NuGet feed 中 `lvglsharp.core.9.5.1.nupkg` 已打字体 Y 原点补丁；不要覆盖为原版。
 - V10 旧 `mp13-dashboard` 由 unit 的 `ExecStartPre=-/usr/bin/v10-dashboard-stop` 关闭。
@@ -71,7 +72,9 @@ sh .repo/manifests/agents/setup.sh   # 把 agents/skills_*/* 注册到 ~/.config
   上打字体补丁后重编的（与 9.5.1 Interop ABI 一致）。用 master 源码重编 Core 曾导致运行 10–60s
   随机 `status=4/ILL`/`11/SEGV`（native 内存被写坏），已定位并修复；重编 Core 必须用 9.5.1 源码。
 - `lvglsharp-demo.service` 设 `DOTNET_TieredCompilation=0`（ReadyToRun 应用，减少启动期后台 JIT 负担）。
-- 实测（最终 V10 构建）：`build-container`（MACHINE `mp13xsip-v10-adc`）中 `bitbake lvglsharp-demo` 成功产出
-  `lvglsharp-demo_1.0-r0.0_armhf.deb`；`bitbake -e shuhe-test-image-core` 的 `IMAGE_INSTALL` 已包含
-  `lvglsharp-demo`；板端 `dpkg -l` 为 `ii 1.0-r0.0`，service active/enabled，抓屏 800×480 正常，
-  重启自启/无崩溃验证通过，稳态 CPU 约 10–15%。GK 未做上板验证。
+- 构建验证（2026-12-29，512KB heap + 标准 `FrameBufferView` 版本）：`build-container` 中
+  `bitbake lvglsharp-demo` 成功产出 `lvglsharp-demo_1.0-r0.2_armhf.deb`，包内
+  `/opt/lvglsharp-demo/liblvgl.so` 已确认替换为 `sha256=9a55360...` 的重建库；该版本上板抓屏/重启
+  验证因当时 V10 网络不可达尚未完成。
+- 此前版本（自定义 `FbDevView`）已在 V10 实测：`lvglsharp-demo_1.0-r0.0` 部署后 service
+  active/enabled、抓屏 800×480 正常、重启自启/无崩溃通过，稳态 CPU 约 10–15%；GK 未上板验证。

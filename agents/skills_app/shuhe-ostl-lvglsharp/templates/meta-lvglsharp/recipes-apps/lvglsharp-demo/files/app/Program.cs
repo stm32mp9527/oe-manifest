@@ -1,5 +1,6 @@
 using LVGLSharp;
 using LVGLSharp.Forms;
+using LVGLSharp.Runtime.Linux;
 
 namespace LvglSharpDemo;
 
@@ -11,9 +12,9 @@ internal static class Program
         try
         {
             ApplicationConfiguration.Initialize();
-            // Use our own framebuffer view instead of LVGLSharp.Runtime.Linux.FrameBufferView:
-            // see FbDevView.cs for the 64 KiB LVGL heap / fbdev draw-buffer assert issue.
-            Application.UseRuntime(_ => new FbDevView());
+            // The recipe installs a liblvgl.so rebuilt with LV_MEM_SIZE=512 KiB
+            // (see files/lvgl-native/README.md), so the stock FrameBufferView works.
+            Application.UseRuntime(_ => new FrameBufferView());
             Application.Run(new MainForm());
         }
         catch (Exception ex)

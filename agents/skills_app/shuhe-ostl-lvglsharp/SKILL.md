@@ -27,11 +27,14 @@ description: |
 3. 直接写 `/dev/fb0`（RGB565，按 `stride` 逐行拷贝），不依赖 X11 / Wayland / Qt / SDL / 桌面环境。
 4. 构建使用 **离线 NuGet 源**（`templates/.../files/nuget/`），不依赖在线下载；
    构建 host 需要 .NET 10 SDK（`scripts/bootstrap-dotnet.sh` 可自动装到 `~/.dotnet`）。
-5. **必须使用模板里的 `FbDevView.cs`，不要用 `LVGLSharp.Runtime.Linux.FrameBufferView`**：
-   `LVGLSharp.Native 9.5.1` 的 `liblvgl.so` 内置堆只有 64 KiB（`LV_MEM_SIZE`），
-   而 LVGL fbdev 驱动要 `lv_malloc` 一块 60 行绘制缓冲（800 宽 RGB565 = 96 KiB > 64 KiB），
-   分配失败后 LVGL 的 `LV_ASSERT_HANDLER` 在 `while(1)` 死循环 → 进程 100% CPU、fb0 不刷新。
-   模板的 `FbDevView` 用 `NativeMemory` 分配 64 行缓冲 + LVGL 公共 display API（PARTIAL 模式）绕开该问题。
+5. **使用重建的 `liblvgl.so`（增大 `LV_MEM_SIZE` 到 512 KiB）+ 标准 `FrameBufferView`**：
+   上游 `LVGLSharp.Native 9.5.1` 的 `liblvgl.so` 以 `LV_MEM_SIZE = 64 KiB` 编译，而
+   `LVGLSharp.Runtime.Linux.FrameBufferView` 走 `lv_linux_fbdev_set_file`，fbdev 驱动需要
+   `lv_malloc` 60 行绘制缓冲（800×480 RGB565 = 96 KiB，1280×720 = 154 KiB），分配失败会触发
+   `LV_ASSERT_HANDLER` 死循环。模板自带从 LVGLSharp `v9.5.1.0`（`fd0a904`）原源码重编的
+   `files/lvgl-native/liblvgl.so`，**唯一改动是 `LV_MEM_SIZE` 64 KiB → 512 KiB**，recipe 安装时覆盖
+   NuGet 自带的 `liblvgl.so`；应用直接用 `Application.UseRuntime(_ => new FrameBufferView())`。
+   升级 LVGLSharp 时需要按同版本源码重编并保留该改动（见 `files/lvgl-native/README.md`）。
 6. 字体：不要直接加载 8.1MB 全量 NotoSansSC 给每个字号各建一个 `SixLaborsFontManager`
    （11 个字号 × 8.1MB 会把 256MB 内存的板子打爆并反复读 eMMC 2.6GB thrash）。
    模板的 `assets/fonts/NotoSansSC-Regular.otf` 是按 C# 源码用到的字符生成的 **~46KB 子集**；
@@ -143,11 +146,11 @@ templates/
 │   │   └── files/
 │   │       ├── app/                      # C# 源码（改 UI 改这里）
 │   │       │   ├── LvglSharpDemo.csproj
-│   │       │   ├── Program.cs            # Initialize + UseRuntime(_ => new FbDevView())
-│   │       │   ├── FbDevView.cs          # 自定义 /dev/fb0 LVGL display（绕 64KB 堆 bug）
+│   │       │   ├── Program.cs            # Initialize + UseRuntime(_ => new FrameBufferView())
 │   │       │   ├── MainForm.cs           # 主界面 + 动态数据 + 按钮事件
 │   │       │   └── assets/fonts/NotoSansSC-Regular.otf   # ~46KB 字符子集
 │   │       ├── fonts-src/NotoSansSC-Regular.otf          # 8.1MB 全量源字体（重新生成子集用）
+│   │       ├── lvgl-native/              # 重建的 liblvgl.so（LV_MEM_SIZE=512KB，linux-arm）+ 说明/补丁
 │   │       ├── nuget/                    # 离线 NuGet 源（含修复版 LVGLSharp.Core 9.5.1）
 │   │       ├── patches/lvglsharp-core-font-origin.patch
 │   │       ├── publish-dotnet.sh         # 离线 restore + publish linux-arm 自包含（ReadyToRun）
@@ -159,11 +162,12 @@ templates/
 ### 关键 Yocto 配方点
 
 - `lvglsharp-demo_1.0.bb`：
-  - `SRC_URI = "file://app file://nuget file://publish-dotnet.sh file://lvglsharp-demo.service"`；
+  - `SRC_URI = "file://app file://nuget file://lvgl-native file://publish-dotnet.sh file://lvglsharp-demo.service"`；
   - `inherit systemd`，`SYSTEMD_SERVICE:${PN} = "lvglsharp-demo.service"`，`SYSTEMD_AUTO_ENABLE = "enable"`；
   - `do_compile` 调 `publish-dotnet.sh`（dotnet 10 restore/publish `linux-arm`，ReadyToRun，自包含）；
-  - `do_install` 安装到 `/opt/lvglsharp-demo` 和 `${systemd_system_unitdir}`；删除非 `linux-arm` 的 RID 库和
-    `libcoreclrtraceptprovider.so`（避免 QA `file-rdeps` 要求 lttng-ust）；`chown root:root`；
+  - `do_install` 安装到 `/opt/lvglsharp-demo` 和 `${systemd_system_unitdir}`，并用 `files/lvgl-native/liblvgl.so`
+    覆盖 NuGet 自带的 64 KiB 堆版本；删除非 `linux-arm` 的 RID 库和 `libcoreclrtraceptprovider.so`
+    （避免 QA `file-rdeps` 要求 lttng-ust）；`chown root:root`；
   - `INHIBIT_PACKAGE_STRIP/DEBUG_SPLIT = "1"`（.NET DLL/R2R 不要被 OE objcopy 处理）；
   - 不加 `HOSTTOOLS += dotnet`，只用 `LVGLSHARP_DOTNET`。
 - `shuhe-test-image-core.bbappend`：`IMAGE_INSTALL:append = " lvglsharp-demo"`（出镜像自动带上）。
@@ -173,17 +177,15 @@ templates/
 
 ### 应用实现要点（实测坑）
 
-- **FbDevView 必须保留**（`Program.cs` 里 `Application.UseRuntime(_ => new FbDevView())`）：
-  - `NativeMemory.AllocZeroed(width * 2 * 64)` 作为 LVGL PARTIAL 绘制缓冲（不经过 64KB 内置堆）；
-  - `lv_display_create(800,480)` + `lv_display_set_color_format(RGB565)` + `lv_display_set_buffers(PARTIAL)` +
-    `lv_display_set_flush_cb`，flush 时按 `/sys/class/graphics/fb0/stride` 逐行 `Buffer.MemoryCopy` 到 mmap 的 `/dev/fb0`；
-  - 用 `mmap(/dev/fb0)`，不要用 `lv_linux_fbdev_set_file`（会触发 64KB 堆分配失败死循环）；
-  - 用 `lv_evdev_create(POINTER, "/dev/input/event0")` 接触摸（失败仅打印并继续）；
-  - 主循环用 `lv_tick_inc(deltaMs)` 推进 LVGL tick（不要每 5ms 走 `lv_tick_set_cb` 反向 P/Invoke，
-    减少 managed→native→managed 切换，实测更稳）；
+- **使用标准 `LVGLSharp.Runtime.Linux.FrameBufferView`**（`Program.cs` 里
+  `Application.UseRuntime(_ => new FrameBufferView())`）：
+  - fbdev 显示（`lv_linux_fbdev_create/set_file`）、触摸 evdev、tick 回调都由 LVGLSharp 标准 Runtime 处理；
+  - 关键是 recipe 必须把重建的 `liblvgl.so`（`LV_MEM_SIZE=512 KiB`）安装到 `/opt/lvglsharp-demo/liblvgl.so`，
+    覆盖 NuGet 原包里的 64 KiB 堆版本；否则 `FrameBufferView` 在 800×480/1280×720 会分配失败死循环；
+  - `liblvgl.so` 是从 LVGLSharp v9.5.1.0 原源码仅改 `LV_MEM_SIZE` 重编，导出符号与原包一致（见 `files/lvgl-native/README.md`）；
   - service 设 `DOTNET_TieredCompilation=0`（app 已是 ReadyToRun，禁用后台 tiered 重编译可减少
     启动期 JIT 负担；这是性能调优，不是崩溃修复）；
-  - 打开后 `lv_obj_set_style_bg_color(lv_scr_act(), lv_color_make(4,9,16),0)`，否则根屏幕是主题白色。
+  - 主界面根屏幕背景由 `MainForm`/Form 的 BackColor 设置，避免主题默认白色。
 - **字号/坐标缩放**：MainForm 用 1280×720 设计坐标；`P()` 对 x/y 乘 `_scale` 加居中偏移，
   `S()` 对宽高乘 `_scale`，`TrackFont()` 对字号也乘 `_scale`（否则 800×480 上文字溢出/被裁切）。
 - **按需局部刷新**：`OnMessageLoopIteration()` 中每秒只更新时钟（`SetLabelText` 仅在文本变化时
@@ -199,7 +201,7 @@ templates/
 
 ## 4. 修改/扩展应用
 
-1. 编辑 `templates/meta-lvglsharp/recipes-apps/lvglsharp-demo/files/app/MainForm.cs`（或 `Program.cs`/`FbDevView.cs`）。
+1. 编辑 `templates/meta-lvglsharp/recipes-apps/lvglsharp-demo/files/app/MainForm.cs`（或 `Program.cs`）。
 2. 如果新增了中文/非 ASCII 文案：在 `templates/scripts/` 跑 `./subset-font.sh` 重新生成字符子集
    （需要 `pyftsubset`，即 python3-fonttools）；确认 `assets/fonts/NotoSansSC-Regular.otf` 变小且包含新字符。
    新增 NuGet 包要同时放进 `files/nuget/`。
@@ -224,9 +226,9 @@ templates/
 | 全新电脑缺 `repo`/Yocto 依赖（`gcc`/`chrpath`/`python3-jinja2` 等） | 按 `REPRODUCE_V10_LVGLSHARP.md` §3.2 安装 Ubuntu 依赖并生成 `en_US.UTF-8` locale；不要假设共享构建机存在 |
 | `dotnet: not found` / `.NET SDK` 下载失败 | `build.sh` 会自动调用 `bootstrap-dotnet.sh`；若无法访问 `dot.net`，设置 `DOTNET_ROOT` 指向预装 .NET 10 SDK |
 | `BOARD_HOST is not set` | 部署/验证/抓屏必须显式设置 `export BOARD_HOST=root@<板子IP>`（脚本不再默认连接任何 IP） |
-| 进程 100% CPU、fb0 一直不刷新、停在 `lv_linux_fbdev_set_file` | `liblvgl.so` 内置堆 64KB 装不下 fbdev 60 行缓冲（96KB），`LV_ASSERT_HANDLER` 死循环；必须用模板 `FbDevView.cs`，不要用 `FrameBufferView` |
+| 进程 100% CPU、fb0 一直不刷新、停在 `lv_linux_fbdev_set_file` | 装了 NuGet 原版 64 KiB 堆的 `liblvgl.so`，装不下 fbdev 60 行缓冲（96/154 KiB）导致 `LV_ASSERT_HANDLER` 死循环；确认 `/opt/lvglsharp-demo/liblvgl.so` 是模板重建的 512 KiB 版本（recipe `do_install` 覆盖） |
 | 启动后内存 100+MB、eMMC 狂读、几秒/几十秒卡死 | 每个字号加载 8.1MB 全量 CJK 字体导致 OOM/页缓存 thrash；改用 `subset-font.sh` 生成的 46KB 子集；`fonts-src` 只在重新生成子集时用 |
-| 800×480 界面元素错位/文字被裁 | 坐标/字号没按 `_scale` 缩放；MainForm 需用 `P/S/TrackFont` 统一缩放，根屏幕背景在 `FbDevView` 设深色 |
+| 800×480 界面元素错位/文字被裁 | 坐标/字号没按 `_scale` 缩放；MainForm 需用 `P/S/TrackFont` 统一缩放，根屏幕/Form 背景在 MainForm 设深色 |
 | 开机仍显示 MP13 V10 旧看板（60.9C/数核智能等） | V10 `v10-early-init` 拉起旧 `mp13-dashboard`；service 的 `ExecStartPre=-/usr/bin/v10-dashboard-stop` 已处理，确认 `/dev/v10-dashboard.stop` 存在且无 `mp13-dashboard` 进程 |
 | dpkg 报缺 `libc6/libgcc1/libstdc++6` 依赖 | 板子 dpkg 状态库不完整但运行库存在；用 `dpkg -i --force-depends`（deploy.sh 已做），`dpkg -l` 显示 `ii` |
 | `dotnet: not found` / `MSB1009` | 构建机无 .NET 10 SDK；跑 `bootstrap-dotnet.sh`，确认 `DOTNET_ROOT` / recipe 的 `LVGLSHARP_DOTNET` |
