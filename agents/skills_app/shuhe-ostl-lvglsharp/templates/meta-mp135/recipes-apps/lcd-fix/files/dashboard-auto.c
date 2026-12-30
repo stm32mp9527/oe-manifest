@@ -428,7 +428,7 @@ static void action_music(void) {
     } else {
         system("/root/pwm_mp3_loop_stop.sh >/dev/null 2>&1");
         system("/root/pwm_wav_loop_stop.sh >/dev/null 2>&1");
-        system("setsid /root/pwm_wav_loop.sh /root/juebieshu.wav "
+        system("setsid /root/pwm_wav_loop.sh /root/demo_chime.wav "
                ">/tmp/pwm_wav_loop.log 2>&1 </dev/null &");
         /* Music preset: use the normal scope controls only (AC coupling,
            200 us/div, auto V/div + auto center).  No waveform processing is

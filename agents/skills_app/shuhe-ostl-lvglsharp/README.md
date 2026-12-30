@@ -8,14 +8,16 @@ STM32MP13（OpenSTLinux scarthgap）添加 **.NET 10 + LVGLSharp 图形程序 + 
 - 脚本：`templates/scripts/`
   - `bootstrap-dotnet.sh` 安装/检查 .NET 10 SDK
   - `install-layer.sh` 复制 layer 到工作区并加入 `bblayers.conf`
-  - `build.sh [--image]` `bitbake lvglsharp-demo`（可选同时构建 `shuhe-test-image-core`）
+  - `build.sh [--image]` `bitbake lvglsharp-demo`（`--image` 构建完整镜像后自动 `package-release.sh` + `check-image.sh` 离线验收）
+  - `package-release.sh` 从本次 deploy 产物生成自包含 V10 烧录目录（TSV 含 0x01/0x03 programmer 与 0x04..0x13 全量镜像 + SHA256SUMS）
+  - `check-image.sh [release_dir]` 离线检查 rootfs 演示依赖/模块 vermagic/服务默认状态/init/OP-TEE 配置/TSV 引用/dashboard 路径
   - `deploy.sh [deb]` md5 校验上传 `.deb` 到板 `/root`，`dpkg -i --force-depends`，设 service disabled 并回仪表盘
   - `verify.sh [--reboot]` 检查 cmdline/背光/仪表盘/服务默认 disabled，按 06 入口启动应用并检查 service/进程/字体/日志/fb
   - `capture.sh [png]` 通过 ssh 读取 `/dev/fb0`（按真实 stride/RGB565）转 PNG
   - `subset-font.sh` 从 `fonts-src/NotoSansSC-Regular.otf` 按源码字符生成 46KB 子集字体
   - `run-all.sh [build|all]` 默认只做 bootstrap → install → build；`all` 再加上 deploy → verify --reboot
 
-从 git clone 复现（干净工作区）：
+从 git clone 复现（干净工作区；稳定交付使用 `-b release` 固定子仓库版本，日常开发用 `-b develop` 或 `-b shuhe-dev`）：
 ```bash
 repo init -u https://github.com/stm32mp9527/oe-manifest.git -b shuhe-dev -m default.xml
 repo sync -j8
@@ -67,6 +69,8 @@ sh .repo/manifests/agents/setup.sh   # 把 agents/skills_*/* 注册到 ~/.config
   `LV_MEM_SIZE=512KB` 重编，recipe 安装时覆盖 NuGet 原包，App 代码不再自定义 framebuffer backend。
 - 板子只有 256MB RAM：8.1MB 全量字体会被 11 个字号各拷贝一份导致 OOM/thrash；必须用 46KB 子集字体。
 - 离线 NuGet feed 中 `lvglsharp.core.9.5.1.nupkg` 已打字体 Y 原点补丁；不要覆盖为原版。
+- **完整演示镜像依赖（2026-12-30 修复）**：完整镜像通过 `mp135-v10-demo` 构建/安装 PF12、5MS ADC、PWM DAC 驱动与 `adc_capture`；`v10-demo-assets` 安装音乐/视频/终端/SDR 脚本，并由 `gen_demo_media.py` 构建时生成可合法分发的 `demo_chime.wav`/`video.rgb565`/`video.wav`；`alsa-utils` 提供 `aplay`；构建后自动检查菜单引用齐全。旧第三方 `juebieshu.wav`/`duanfa.mp3` 不再打包。
+- **CubeProgrammer 0x01/0x03 循环 / 启动 0x74 BL32 复位循环（2026-12-30 修复）**：根因是 GK 的 `CFG_TEE_CORE_LOG_LEVEL=0 CFG_STM32MP_PROVISIONING=n` 无条件套到 V10 的 OP-TEE；该 bbappend 已限定仅 `GK_MP135_FASTBOOT=1` 生效。重建后 V10 OP-TEE pager 与旧已知可用 FIP 完全一致（sha256 `ab3ba773...`，586840 字节），`check-image.sh` 会验证新 FIP 保留默认 OP-TEE 配置。实板空白 eMMC 烧录验收仍需在板卡可达时完成并如实记录。
 - **完整镜像启动链路（2026-12-29 修复）**：V10 `init=/usr/bin/v10-early-init`（GK 才用 `gk-early-init`，由 `MP135_EARLY_INIT` 按 machine 生成）；`v10-demo-assets` 编译安装 early-init/dashboard-stop/resume/run、面板脚本与 `/etc/v10-panel-flip`；V10 DTS 默认背光 0，由 early-init 在 fb0 就绪后写 brightness=2；默认只由 early-init supervisor 拉起唯一 dashboard，`mp13-dashboard.service` 和 `lvglsharp-demo.service` 都不 enabled。完整镜像必须烧空白 eMMC 验证。
 - **默认交互**：开机进仪表盘，右上角 `06 LVGLSharp` 启动 `lvglsharp-demo.service`；service 的 `ExecStartPre=-/usr/bin/v10-dashboard-stop` 暂停旧 dashboard；应用退出调用 `/usr/bin/v10-dashboard-resume` 回到仪表盘；旧 .NET 8 入口/残留已清理。
 - **字体/性能**：重建 `liblvgl.so` 开 `LV_USE_TINY_TTF=1` + 512KB heap，应用用 5 个字号桶 tiny_ttf，首帧约 1–2s；service 设 `LVGLSHARP_DISABLE_CUSTOM_FONT=1`。

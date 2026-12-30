@@ -41,12 +41,19 @@ if [ "$WANT_IMAGE" = "1" ]; then
   if [ "$BOARD_KIND" = "mp13xsip-v10" ]; then
     if ! grep -q 'MP135_EARLY_INIT = "/usr/bin/v10-early-init"' "$YOCTO_ROOT/layers/meta-mp135/conf/machine/mp13xsip-v10.conf" 2>/dev/null || \
        [ ! -f "$YOCTO_ROOT/layers/meta-mp135/recipes-apps/v10-demo-assets/v10-demo-assets.bb" ] || \
-       ! grep -q 'v10-demo-assets' "$YOCTO_ROOT/layers/meta-mp135/conf/machine/mp13xsip-v10.conf" 2>/dev/null; then
-      echo "ERROR: $YOCTO_ROOT/layers/meta-mp135 is stale (missing V10 v10-early-init/v10-demo-assets fixes)." >&2
+       [ ! -f "$YOCTO_ROOT/layers/meta-mp135/recipes-kernel/mp135-v10-demo/mp135-v10-demo.bb" ] || \
+       ! grep -q 'v10-demo-assets' "$YOCTO_ROOT/layers/meta-mp135/conf/machine/mp13xsip-v10.conf" 2>/dev/null || \
+       ! grep -q 'mp135-v10-demo' "$YOCTO_ROOT/layers/meta-mp135/conf/machine/mp13xsip-v10.conf" 2>/dev/null; then
+      echo "ERROR: $YOCTO_ROOT/layers/meta-mp135 is stale (missing V10 early-init/assets/demo-driver fixes)." >&2
       echo "       Refresh it first: (cd $SCRIPT_DIR && FORCE_BOARD_LAYER=1 ./install-layer.sh)" >&2
       exit 1
     fi
   fi
-  echo "[..] building shuhe-test-image-core (includes lvglsharp-demo via bbappend)"
+  echo "[..] building shuhe-test-image-core (includes lvglsharp-demo + V10 demo assets/drivers)"
   bitbake shuhe-test-image-core
+  echo "[..] packaging self-contained V10 flash release"
+  RELEASE_DIR="$("$SCRIPT_DIR/package-release.sh")"
+  echo "[ok] release package: $RELEASE_DIR"
+  echo "[..] checking final image and FlashLayout dependencies"
+  "$SCRIPT_DIR/check-image.sh" "$RELEASE_DIR"
 fi

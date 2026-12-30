@@ -3,7 +3,7 @@
 > 需要从干净 clone 完整复现 V10 LVGLSharp 演示时，直接把
 > [`../REPRODUCE_V10_LVGLSHARP.md`](../REPRODUCE_V10_LVGLSHARP.md) 交给 AI 智能体执行。
 
-本目录是 `oe-manifest` 仓库（分支 `shuhe-dev`）的 **唯一技能中心**：
+本目录是 `oe-manifest` 仓库（日常开发 `develop`、稳定交付 `release`、`shuhe-dev` 保留兼容）的 **唯一技能中心**：
 所有 skill 的手册、模板、脚本都以真实文件存放在 `agents/` 下，随 `repo init` / `repo sync`
 分发，所有路径均相对于工作区根目录，不依赖任何个人目录。
 

@@ -44,5 +44,8 @@ do_configure:prepend() {
     install -m 0644 "${WORKDIR}/${MP135_DTS_DIR}/optee.dts" "${MP135_OPTEE_EXT_DTS}/${MP135_OPTEE_DTS_NAME}"
 }
 
-# GK fast boot: no OP-TEE serial logs
-EXTRA_OEMAKE += "CFG_TEE_CORE_LOG_LEVEL=0 CFG_STM32MP_PROVISIONING=n"
+# GK fast boot: no OP-TEE serial logs / no provisioning. Keep V10 at the
+# default OP-TEE configuration: the stripped/provisioning-off build was
+# reproduced on V10 as BL32 hang (0x74 reset loop) and programmer USB
+# 0x01/0x03 retry loop; the default build matches the known-good FIP pager.
+EXTRA_OEMAKE += "${@'CFG_TEE_CORE_LOG_LEVEL=0 CFG_STM32MP_PROVISIONING=n' if d.getVar('GK_MP135_FASTBOOT') == '1' else ''}"

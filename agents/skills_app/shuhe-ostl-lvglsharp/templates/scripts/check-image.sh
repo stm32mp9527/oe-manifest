@@ -1,0 +1,143 @@
+#!/usr/bin/env bash
+# Offline acceptance checks for the V10 full image / release flash package.
+# Usage: ./check-image.sh [release_dir]
+# With no argument: pick the newest release dir from package-release.sh output
+# location, or fall back to the raw deploy images directory.
+set -euo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+source "$SCRIPT_DIR/env.sh"
+[ -n "${ACTUAL_MACHINE:-}" ] || { echo "ERROR: MACHINE not configured in $BUILD_DIR/conf/local.conf" >&2; exit 1; }
+[ "$ACTUAL_MACHINE" = "mp13xsip-v10-adc" ] || { echo "ERROR: this check targets mp13xsip-v10-adc (got $ACTUAL_MACHINE)" >&2; exit 1; }
+command -v debugfs >/dev/null 2>&1 || { echo "ERROR: debugfs not found (install e2fsprogs)" >&2; exit 1; }
+
+RELEASE_DIR="${1:-${RELEASE_DIR:-}}"
+if [ -z "$RELEASE_DIR" ]; then
+  RELEASE_DIR="$(ls -dt "$BUILD_DIR"/tmp-glibc/deploy/release/mp13xsip-v10-lvglsharp-release-* 2>/dev/null | head -n 1 || true)"
+fi
+if [ -n "$RELEASE_DIR" ]; then
+  [ -f "$RELEASE_DIR/rootfs.ext4" ] || { echo "ERROR: release dir $RELEASE_DIR has no rootfs.ext4" >&2; exit 1; }
+  ROOTFS="$RELEASE_DIR/rootfs.ext4"
+  BOOTFS="$RELEASE_DIR/bootfs.ext4"
+  TSV="$(ls "$RELEASE_DIR"/FlashLayout_*.tsv 2>/dev/null | head -n 1)"
+  PKG_ROOT="$RELEASE_DIR"
+else
+  IMG_DIR="$BUILD_DIR/tmp-glibc/deploy/images/$ACTUAL_MACHINE"
+  ROOTFS="$IMG_DIR/shuhe-test-image-core-openstlinux-weston-$ACTUAL_MACHINE.splitted-rootfs.ext4"
+  BOOTFS="$IMG_DIR/shuhe-test-image-core-openstlinux-weston-$ACTUAL_MACHINE.splitted-bootfs.ext4"
+  TSV="$(ls "$IMG_DIR"/flashlayout_shuhe-test-image-core/optee*/FlashLayout_emmc_*.tsv 2>/dev/null | head -n 1 || true)"
+  PKG_ROOT="$IMG_DIR"
+fi
+[ -e "$ROOTFS" ] || { echo "ERROR: rootfs not found: $ROOTFS" >&2; exit 1; }
+[ -e "$BOOTFS" ] || { echo "ERROR: bootfs not found: $BOOTFS" >&2; exit 1; }
+
+TMP="$(mktemp -d)"
+trap 'rm -rf "$TMP"' EXIT
+FAIL=0
+pass() { echo "  [ok] $*"; }
+fail() { echo "  [FAIL] $*" >&2; FAIL=1; }
+
+root_stat() { debugfs -R "stat $1" "$ROOTFS" 2>/dev/null | grep -q '^Inode:'; }
+root_must_have() {
+  if root_stat "$1"; then pass "rootfs: $1"; else fail "rootfs missing $1"; fi
+}
+root_must_not_have() {
+  if root_stat "$1"; then fail "rootfs should not contain $1"; else pass "rootfs clean: $1 absent"; fi
+}
+root_ls_wants() { debugfs -R "ls $1" "$ROOTFS" 2>/dev/null || true; }
+
+echo "== rootfs content checks"
+for p in \
+  /usr/bin/v10-early-init /usr/bin/v10-dashboard-stop /usr/bin/v10-dashboard-resume \
+  /usr/bin/v10-dashboard-run /usr/bin/mp13-dashboard /usr/bin/v10-bootanim \
+  /usr/bin/mp13-term /usr/bin/mp13-logo /usr/bin/mp13-video /usr/bin/gk-sdr-radio \
+  /usr/bin/lcd-sync /usr/bin/aplay \
+  /opt/lvglsharp-demo/lvglsharp-demo /opt/lvglsharp-demo/assets/fonts/NotoSansSC-Regular.otf \
+  /root/mp13-terminal.sh /root/mp13-sdr-once.sh /root/adc/use-5ms.sh \
+  /root/pwm-dac-load.sh /root/pwm_wav_loop.sh /root/pwm_wav_loop_stop.sh \
+  /root/pwm_mp3_loop.sh /root/pwm_mp3_loop_stop.sh /root/mp13-video-play.sh \
+  /root/demo_chime.wav /root/video.wav /root/video.rgb565 \
+  /root/mp135_pf12_wave_smp.ko /root/adc/mp135_adc_stream_5ms.ko \
+  /root/adc/adc_capture /root/snd-pwm-dac.ko \
+  /etc/v10-panel-flip /etc/lcd.conf \
+  /etc/systemd/system/mp13-dashboard.service \
+  /usr/lib/systemd/system/lvglsharp-demo.service; do
+  root_must_have "$p"
+done
+for p in /root/juebieshu.wav /root/dotnet-demo /root/dotnet-demo-play.sh; do
+  root_must_not_have "$p"
+done
+
+echo "== systemd default enable checks"
+BASIC="$(root_ls_wants /etc/systemd/system/basic.target.wants)"
+MULTI="$(root_ls_wants /etc/systemd/system/multi-user.target.wants)"
+TIMERS="$(root_ls_wants /etc/systemd/system/timers.target.wants)"
+echo "$BASIC" | grep -q 'mp135-pf12-adc.service' && pass "basic.target.wants has mp135-pf12-adc.service" || fail "basic.target.wants missing mp135-pf12-adc.service"
+echo "$BASIC" | grep -q 'mp13-dashboard.service' && fail "basic.target.wants must NOT enable mp13-dashboard.service (early-init owns dashboard)" || pass "mp13-dashboard.service not enabled at boot"
+echo "$MULTI" | grep -q 'lvglsharp-demo.service' && fail "multi-user.target.wants must NOT enable lvglsharp-demo.service (dashboard 06 starts it)" || pass "lvglsharp-demo.service not enabled at boot"
+echo "$TIMERS" | grep -q 'time-sync.timer' && pass "time-sync.timer enabled" || fail "time-sync.timer missing"
+
+echo "== bootfs/extlinux checks"
+EXTLINUX="$(debugfs -R 'cat /extlinux/extlinux.conf' "$BOOTFS" 2>/dev/null || true)"
+echo "$EXTLINUX" | grep -q 'init=/usr/bin/v10-early-init' && pass "extlinux.conf init=/usr/bin/v10-early-init" || fail "extlinux.conf missing init=/usr/bin/v10-early-init"
+echo "$EXTLINUX" | grep -q 'gk-early-init' && fail "extlinux.conf still contains gk-early-init" || pass "extlinux.conf has no gk-early-init"
+[ -s "$BOOTFS" ] || fail "empty bootfs"
+debugfs -R 'stat /stm32mp135f-mp13xsip-v10-adc.dtb' "$BOOTFS" 2>/dev/null | grep -q '^Inode:' && pass "bootfs DTB present" || fail "bootfs DTB missing"
+
+echo "== module/kernel vermagic checks"
+root_must_have "/lib/modules"
+for p in /root/mp135_pf12_wave_smp.ko /root/adc/mp135_adc_stream_5ms.ko /root/snd-pwm-dac.ko; do
+  out="$TMP/$(basename "$p")"
+  debugfs -R "dump $p $out" "$ROOTFS" >/dev/null 2>&1 || { fail "cannot dump $p"; continue; }
+  vm="$(strings "$out" | sed -n 's/^vermagic=\([^ ]*\).*/\1/p' | head -n 1 || true)"
+  [ -n "$vm" ] && pass "$p vermagic=$vm" || fail "$p missing vermagic"
+  printf '%s\n' "$vm" >> "$TMP/vermagics"
+done
+if [ "$(sort -u "$TMP/vermagics" 2>/dev/null | wc -l)" = "1" ]; then pass "all demo modules share same vermagic"; else fail "demo module vermagic mismatch"; fi
+
+echo "== dashboard / OP-TEE regression checks"
+debugfs -R "dump /usr/bin/mp13-dashboard $TMP/dash" "$ROOTFS" >/dev/null 2>&1 || fail "cannot dump mp13-dashboard"
+strings "$TMP/dash" 2>/dev/null | grep -q '06  LVGLSharp' && pass "dashboard has 06 LVGLSharp entry" || fail "dashboard missing 06 LVGLSharp entry"
+strings "$TMP/dash" 2>/dev/null | grep -q 'juebieshu' && fail "dashboard still references old juebieshu.wav" || pass "dashboard uses redistributable demo audio"
+for fip in "$PKG_ROOT"/fip/*.bin; do
+  [ -e "$fip" ] || continue
+  strings "$fip" > "$TMP/fip_strings.txt" 2>/dev/null || true
+  if grep -q 'OP-TEE version' "$TMP/fip_strings.txt"; then
+    pass "OP-TEE logs/config present in $(basename "$fip")"
+  else
+    fail "$(basename "$fip") missing default OP-TEE config (BL32 could hang)"
+  fi
+done
+
+echo "== dashboard referenced file checks"
+strings "$TMP/dash" 2>/dev/null | grep -oE '/(root|usr/bin|opt/lvglsharp-demo)/[A-Za-z0-9_./-]+' | sort -u > "$TMP/dash_paths.txt" || true
+while IFS= read -r p; do
+  case "$p" in
+    *.log|*/tmp/*) continue;;
+  esac
+  if root_stat "$p"; then pass "dashboard ref exists: $p"; else fail "dashboard references missing rootfs path: $p"; fi
+done < "$TMP/dash_paths.txt"
+
+echo "== FlashLayout TSV checks"
+if [ -n "$TSV" ] && [ -f "$TSV" ]; then
+  if grep -q 'gk-early-init' "$TSV"; then fail "TSV contains gk-early-init"; fi
+  for id in 0x01 0x03 0x04 0x05 0x08 0x10 0x12; do
+    grep -qE "[[:space:]]$id[[:space:]]" "$TSV" && pass "TSV has $id" || fail "TSV missing phase $id"
+  done
+  while IFS=$'\t' read -r opt id name type ip off bin; do
+    case "$opt" in ''|'#'*) continue;; esac
+    [ "$bin" = "none" ] && continue
+    if [ -s "$PKG_ROOT/$bin" ]; then pass "TSV $id -> $bin"; else fail "TSV $id references missing/empty $bin"; fi
+  done < "$TSV"
+  grep -qE '0x01.*programmer-usb.*stm32' "$TSV" && pass "TSV 0x01 uses USB programmer TF-A" || fail "TSV 0x01 is not USB programmer TF-A"
+  grep -qE '0x03.*fip-boot.*FIP' "$TSV" && pass "TSV 0x03 has programmer FIP" || fail "TSV 0x03 programmer FIP missing"
+  grep -qE '0x09[[:space:]].*fip-b' "$TSV" && pass "TSV includes FIP-B fallback slot" || fail "TSV missing FIP-B slot"
+else
+  fail "no FlashLayout TSV found"
+fi
+
+if [ "$FAIL" = "0" ]; then
+  echo "IMAGE_CHECK_PASS rootfs=$ROOTFS"
+else
+  echo "IMAGE_CHECK_FAIL" >&2
+  exit 1
+fi

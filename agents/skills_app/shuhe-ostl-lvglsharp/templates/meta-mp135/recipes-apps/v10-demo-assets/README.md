@@ -7,6 +7,17 @@ Runtime scripts:
   Restores PF12 finite-capture + dashboard on exit.
 - `files/root/adc/use-5ms.sh`: `adc_capture -c 6` (PF12/INP6).
 - `files/root/pwm-dac-load.sh`: load `snd-pwm-dac.ko`, brief card wait.
+- `files/root/pwm_wav_loop.sh` / `pwm_wav_loop_stop.sh`: loop/stop the redistributable
+  demo WAV (`/root/demo_chime.wav`, 48kHz/16-bit/stereo) through the PWM DAC ALSA card.
+- `files/root/pwm_mp3_loop.sh` (legacy compatibility name, loops the demo WAV) /
+  `pwm_mp3_loop_stop.sh` (stops legacy loops/mpg123).
+- `files/root/mp13-video-play.sh`: plays `/root/video.rgb565` (generated 3 s 800x480
+  RGB565 geometric clip) with `/root/video.wav` via `/usr/bin/mp13-video`.
+- `files/gen_demo_media.py`: build-time generator for the legally redistributable
+  `/root/demo_chime.wav`, `/root/video.wav`, `/root/video.rgb565`; no third-party
+  music/video (`juebieshu.wav`, `duanfa.mp3`, 188MB video) is shipped.
+- `mp135-v10-demo.bb` (sibling recipe): compiles PF12/5MS/PWM-DAC kernel modules
+  against the current kernel plus `/root/adc/adc_capture`; `alsa-utils` supplies `aplay`.
 
 Orientation + fast boot (2026-12-18, panel profile 2026-12-19):
 - `files/usr/bin/v10-early-init`: kernel `init=` helper. Mounts proc/sys/dev,
@@ -74,3 +85,10 @@ Fast-boot iteration 2 (demoopt4):
   `v10-early-init` 写 `/sys/class/backlight/panel-backlight/brightness=2` 点亮。
 - Thermal trips raised further: kernel.dts cpu_alert 120000 / cpu_crit 125000
   (MP135 max junction 125 C); 7in/5in bootfs DTB updated separately.
+- OP-TEE config regression (2026-12-30): the GK fast-boot flags
+  `CFG_TEE_CORE_LOG_LEVEL=0 CFG_STM32MP_PROVISIONING=n` are now gated on
+  `GK_MP135_FASTBOOT=1`; V10 keeps default OP-TEE (pager matches known-good
+  `ab3ba773...`), fixing BL32 hang -> 0x74 reset loop and programmer 0x01/0x03 loop.
+- Release workflow: `build.sh --image` runs `package-release.sh` (self-contained
+  FlashLayout TSV using this build's programmer TF-A/FIP + FIP-A/B + all images,
+  `SHA256SUMS`) and `check-image.sh` (rootfs/menu/modules/OP-TEE/TSV checks).

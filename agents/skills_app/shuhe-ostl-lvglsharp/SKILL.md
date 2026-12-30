@@ -60,6 +60,18 @@ description: |
 12. **不要保留旧 .NET 8 demo**：模板已删除 `v10-dotnet-demo`/`dotnet-demo-play.sh` 及旧 dashboard
     的 `.NET DEMO` 按钮；`meta-lvglsharp` 的 image bbappend 在 rootfs 后处理里清理
     `/root/dotnet-demo*`，`deploy.sh` 也会在部署时清理旧 rootfs 中的同名残留。
+13. **完整演示镜像依赖必须随 recipe 构建**：`mp135-v10-demo` 针对本次内核编译
+    `/root/mp135_pf12_wave_smp.ko`、`/root/adc/mp135_adc_stream_5ms.ko`、`/root/snd-pwm-dac.ko`
+    和 `/root/adc/adc_capture`；`v10-demo-assets` 安装全部菜单脚本，并由 `gen_demo_media.py`
+    在构建时生成可合法分发的 `/root/demo_chime.wav`、`/root/video.wav`、`/root/video.rgb565`；
+    `alsa-utils` 提供 `/usr/bin/aplay`。不要在 rootfs 里保留第三方 `juebieshu.wav`/`duanfa.mp3` 或大视频。
+14. **启动固件回归（V10）**：V10 的 OP-TEE 必须保持默认配置（`CFG_TEE_CORE_LOG_LEVEL=2`）；
+    GK 的 `CFG_TEE_CORE_LOG_LEVEL=0 CFG_STM32MP_PROVISIONING=n` 只能在 `GK_MP135_FASTBOOT=1`
+    时生效。V10 误用 GK 配置会导致程序员模式（CubeProgrammer 0x01/0x03 循环）和正常启动
+    （`Booting BL32` 后 `Reset reason (0x74)`）都反复复位；`check-image.sh` 会校验 FIP 的 OP-TEE 配置。
+15. **发布流程**：`develop` 用于日常开发，`release` 分支的 `default.xml` 固定所有子仓库 SHA
+    （另见 `release.xml`）；`build.sh --image` 会自动 `package-release.sh` 生成自包含烧录目录并运行
+    `check-image.sh` 离线验收。实板空白 eMMC 烧录验收通过后再打独立 `v10-demo-release-*` 标签。
 
 ## 1. 环境与路径（先发现，不要硬编码）
 
@@ -171,7 +183,7 @@ templates/
 
 - `lvglsharp-demo_1.0.bb`：
   - `SRC_URI = "file://app file://nuget file://lvgl-native file://publish-dotnet.sh file://lvglsharp-demo.service"`；
-  - `inherit systemd`，`SYSTEMD_SERVICE:${PN} = "lvglsharp-demo.service"`，`SYSTEMD_AUTO_ENABLE = "enable"`；
+  - `inherit systemd`，`SYSTEMD_SERVICE:${PN} = "lvglsharp-demo.service"`，`SYSTEMD_AUTO_ENABLE:${PN} = "disable"`（默认不开机自启，由仪表盘 `06 LVGLSharp` 按需启动）；
   - `do_compile` 调 `publish-dotnet.sh`（dotnet 10 restore/publish `linux-arm`，ReadyToRun，自包含）；
   - `do_install` 安装到 `/opt/lvglsharp-demo` 和 `${systemd_system_unitdir}`，并用 `files/lvgl-native/liblvgl.so`
     覆盖 NuGet 自带的 64 KiB 堆版本；删除非 `linux-arm` 的 RID 库和 `libcoreclrtraceptprovider.so`
@@ -219,14 +231,20 @@ templates/
 
 ## 5. 验收清单（已实测项）
 
+离线/构建机验收（`./build.sh --image` 自动执行 `package-release.sh` + `check-image.sh`）：
 - [ ] `bitbake lvglsharp-demo` 成功，产出 `.../deploy/deb/.../lvglsharp-demo_1.0-r0.*_armhf.deb`；
-- [ ] `bitbake shuhe-test-image-core` 后 manifest 包含 `lvglsharp-demo`（集成验证，可选）；
-- [ ] 完整镜像（可选但推荐）：`bitbake shuhe-test-image-core` 新产物；`/proc/cmdline` 含 `init=/usr/bin/v10-early-init`；`/etc/systemd/system/basic.target.wants` 无 `mp13-dashboard.service`；rootfs 含 `v10-demo-assets`/`lcd-fix`/`lvglsharp-demo`；
-- [ ] 默认开机进入带 `06 LVGLSharp` 的仪表盘，背光亮度 > 0，仅一个 dashboard 进程；`systemctl is-enabled lvglsharp-demo.service` = disabled；
-- [ ] 点仪表盘 06（或 `verify.sh --reboot` 的等价启动）后 `lvglsharp-demo.service` active，`ps | grep "[l]vglsharp-demo"` 有进程；journal 无异常退出循环；
-- [ ] `退出 EXIT` 返回仪表盘（`mp13-dashboard` 恢复，不黑屏）；
-- [ ] `capture.sh` 抓出的 PNG 为预期的 800×480（V10）LVGLSharp 界面（中文/英文/时钟/HELLO SHUHE 正常，非白屏）；GK 需另行上板验证 1280×720；
-- [ ] 层改动在 `<ROOT>/layers/meta-lvglsharp`，`bblayers.conf` 包含该层；记录写清 board/IP、deb 路径、验证输出。
+- [ ] `bitbake shuhe-test-image-core` 成功，rootfs 含 `v10-demo-assets`/`lcd-fix`/`mp135-v10-demo`/`lvglsharp-demo`/`alsa-utils`；
+- [ ] 演示依赖齐全：`/root` 下全部音乐/视频脚本、`demo_chime.wav`、`video.rgb565`、`video.wav`、三个 `.ko`、`/root/adc/adc_capture`、`/usr/bin/aplay`；无旧 `juebieshu.wav`/`dotnet-demo*`；
+- [ ] 模块 vermagic 与本次内核一致；`basic.target.wants` 有 `mp135-pf12-adc.service`、无 `mp13-dashboard.service`；`lvglsharp-demo.service` 不在默认 wants；`time-sync.timer` enabled；
+- [ ] bootfs `extlinux.conf` 含 `init=/usr/bin/v10-early-init`；FIP 含默认 OP-TEE 配置（非 GK 无日志版）；
+- [ ] 自包含 release 目录生成，`FlashLayout_emmc_v10-lvglsharp-release.tsv` 的 0x01/0x03/0x04/0x05/0x06/0x07/0x08/0x09/0x10..0x13 引用文件全部存在非空；`SHA256SUMS` 已生成。
+
+上板验收（有板时必做，结果必须如实记录）：
+- [ ] 用 release 目录 TSV 烧**空白 eMMC** 一次完成，0x01/0x03 不循环；
+- [ ] 断电冷启动/复位多次，串口无 `Reset reason (0x74)` 循环，正常进入系统；
+- [ ] `/proc/cmdline` 含 `init=/usr/bin/v10-early-init`；背光 > 0；仅一个 dashboard；`systemctl is-enabled lvglsharp-demo.service` = disabled；
+- [ ] 逐项点击 01 MUSIC、02 TERMINAL、03 VIDEO、04 SCOPE、05 SDR、06 LVGLSharp，确认均可进入并返回仪表盘；06 界面 `SEND EVENT`/退出正常，抓屏 800×480 正确；GK 需另行上板验证 1280×720；
+- [ ] 层改动在 `<ROOT>/layers/meta-lvglsharp` 与 `meta-mp135`，记录写清 board/IP、release 路径、SHA256、日志与验证输出。
 
 ## 6. 常见故障
 
@@ -237,6 +255,9 @@ templates/
 | `BOARD_HOST is not set` | 部署/验证/抓屏必须显式设置 `export BOARD_HOST=root@<板子IP>`（脚本不再默认连接任何 IP） |
 | 鼠标移动/点击无反应 | 看 journal 的 `pointer=/dev/input/eventN`：V10 应选 `event1`（USB mouse），不要选 `event0`（gpio-keys）；确认 `native pointer reader started` / `pointer cursor created` 日志和 `LVGLSHARP_POINTER_DEVICE` 覆盖 |
 | 完整镜像 `init=/usr/bin/gk-early-init` 找不到 / 背光全黑 / 双 dashboard | 用最新模板刷新 `layers/meta-mp135` 重编完整镜像：V10 必须 `init=/usr/bin/v10-early-init`（`v10-demo-assets`），GK 才用 `gk-early-init`；默认只由 early-init supervisor 启动一个 dashboard，`mp13-dashboard.service`/`lvglsharp-demo.service` 都不 enabled |
+| 01 MUSIC/03 VIDEO 无声/无画面、04/05 缺模块或 `adc_capture` | 完整镜像必须重新 `install-layer.sh` 后 `./build.sh --image`，确认 rootfs 有 `v10-demo-assets`/`mp135-v10-demo`/`alsa-utils`；`check-image.sh` 会逐项校验脚本、生成媒体、模块 vermagic 与 dashboard 引用 |
+| CubeProgrammer 烧录在 0x01/0x03 循环，或正常启动 `Booting BL32` 后 `Reset reason (0x74)` | V10 OP-TEE 误用了 GK 的 `CFG_TEE_CORE_LOG_LEVEL=0 CFG_STM32MP_PROVISIONING=n`；刷新模板（已按 `GK_MP135_FASTBOOT` 隔离）后重建 `optee-os-stm32mp`/`fip-stm32mp`/镜像，确认 FIP 含 `OP-TEE version` 字符串；使用 `build.sh --image` 新生成的 release TSV（0x01/0x03 也用本次构建的 programmer TF-A/FIP） |
+| 需要稳定交付版本 | 用 `release` 分支（`default.xml` 固定各子仓库 SHA，或 `-m release.xml`）按 `REPRODUCE_V10_LVGLSHARP.md` 构建并完成实板验收 |
 | 点退出直接黑屏 / 不能回仪表盘 | 需要新模板的 `onExitClicked`（调用 `v10-dashboard-resume`）和 `v10-demo-assets` 的 `/usr/bin/v10-dashboard-resume`；旧镜像/旧 deb 会清屏后退出 |
 | 进程 100% CPU、fb0 一直不刷新、停在 `lv_linux_fbdev_set_file` | 装了 NuGet 原版 64 KiB 堆的 `liblvgl.so`，装不下 fbdev 60 行缓冲（96/154 KiB）导致 `LV_ASSERT_HANDLER` 死循环；确认 `/opt/lvglsharp-demo/liblvgl.so` 是模板重建的 512 KiB 版本（recipe `do_install` 覆盖） |
 | 启动后内存 100+MB、eMMC 狂读、几秒/几十秒卡死 | 每个字号加载 8.1MB 全量 CJK 字体导致 OOM/页缓存 thrash；改用 `subset-font.sh` 生成的 46KB 子集；`fonts-src` 只在重新生成子集时用 |

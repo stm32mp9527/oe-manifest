@@ -129,7 +129,7 @@ echo "WS=$WS"
 # 注意：不要设置 YOCTO_SSTATE_DIR / SSTATE_DIR！新构建自己从头编译
 
 # 1) 同步 manifest + 标准 Yocto 层（使用 HTTPS，无需预先配置 GitHub SSH key）
-repo init -u https://github.com/stm32mp9527/oe-manifest.git -b shuhe-dev -m default.xml
+repo init -u https://github.com/stm32mp9527/oe-manifest.git -b shuhe-dev -m default.xml   # 正式演示/交付可用 -b release（固定子仓库 SHA）
 repo sync -j4 --no-clone-bundle
 # 校验标准层都同步下来（允许 repo 输出若干 warning，但目录必须存在）
 test -d layers/openembedded-core/meta
@@ -179,7 +179,9 @@ bitbake -e shuhe-test-image-core 2>/dev/null | grep -E '^(MACHINE|IMAGE_INSTALL)
 
 ### 4.1 完整镜像（`./build.sh --image`）必须检查的 V10 启动配置
 
-完整镜像构建成功后，先在构建机离线核对（避免把旧 build 目录里的 11 月旧镜像当新结果）：
+`./build.sh --image` 在 `bitbake shuhe-test-image-core` 结束后会自动执行 `package-release.sh` 生成自包含烧录目录（含 `FlashLayout_emmc_v10-lvglsharp-release.tsv`，写 FIP-A/B 双槽）并执行 `check-image.sh` 离线验收；任何菜单依赖/启动配置/服务启用状态/flash TSV 引用缺失都会直接失败，避免把缺文件的镜像当可发布版本。
+
+也可在构建机手工复跑离线核对：
 
 ```bash
 cd "$WS"
@@ -194,23 +196,45 @@ source layers/openembedded-core/oe-init-build-env build-container >/dev/null 2>&
 bitbake shuhe-test-image-core
 ls -lt tmp-glibc/deploy/images/mp13xsip-v10-adc/shuhe-test-image-core-*rootfs*.ext4 | head -n 2
 # 3) IMAGE_INSTALL/启动参数检查
-bitbake -e shuhe-test-image-core 2>/dev/null | grep '^IMAGE_INSTALL=' | tr ' ' '\n' | grep -E 'lvglsharp-demo|v10-demo-assets|mp13-dashboard|lcd-fix'
+bitbake -e shuhe-test-image-core 2>/dev/null | grep '^IMAGE_INSTALL=' | tr ' ' '\n' | grep -E 'lvglsharp-demo|v10-demo-assets|mp13-dashboard|lcd-fix|mp135-v10-demo|alsa-utils'
 bitbake -e stm32mp-extlinux 2>/dev/null | grep -E '^(MP135_EARLY_INIT|UBOOT_EXTLINUX_KERNEL_ARGS)='
 # 期望：MP135_EARLY_INIT="/usr/bin/v10-early-init"；UBOOT_EXTLINUX_KERNEL_ARGS 含 init=/usr/bin/v10-early-init
+# 4) 手工复跑自动验收（或让 build.sh --image 自动跑）
+RELEASE_DIR=$(ls -dt build-container/tmp-glibc/deploy/release/mp13xsip-v10-lvglsharp-release-* | head -n 1)
+echo "RELEASE_DIR=$RELEASE_DIR"
+.repo/manifests/agents/skills_app/shuhe-ostl-lvglsharp/templates/scripts/check-image.sh "$RELEASE_DIR"
 ```
 
 期望与解释：
 - `UBOOT_EXTLINUX_KERNEL_ARGS` 对 V10 必须是 `init=/usr/bin/v10-early-init`（**不能**是 `gk-early-init`，GK 板才会用 `gk-early-init` 且 `gk-fastboot` 只在 GK machine 安装）。
 - 镜像 rootfs 必须包含 `v10-demo-assets` 包：`/usr/bin/v10-early-init`、`/usr/bin/v10-dashboard-stop`、`/usr/bin/v10-dashboard-resume`、`/usr/bin/mp13-dashboard`、`/etc/v10-panel-flip`、`/etc/systemd/system/mp13-dashboard.service`、`/usr/bin/v10-bootanim`（来自 `lcd-fix`）。
+- 演示功能必须齐全（`check-image.sh` 自动逐项检查）：
+  - 01 MUSIC：`/root/pwm_wav_loop.sh`、`/root/pwm_wav_loop_stop.sh`、`/root/pwm_mp3_loop.sh`（兼容旧调用名，实际循环合法 demo WAV）、`/root/pwm_mp3_loop_stop.sh`、`/root/demo_chime.wav`（构建时生成的合法可分发示例 WAV，不再携带旧 `juebieshu.wav`）、`/root/snd-pwm-dac.ko`、`/usr/bin/aplay`；
+  - 02 TERMINAL：`/usr/bin/mp13-term`、`/root/mp13-terminal.sh`、`mp13-terminal.service`；
+  - 03 VIDEO：`/usr/bin/mp13-video`、`/root/mp13-video-play.sh`、`/root/video.rgb565`、`/root/video.wav`（构建时生成的 3s 800×480 RGB565 几何动画 + WAV，合法可分发）；
+  - 04 SCOPE：`/root/mp135_pf12_wave_smp.ko`、`mp135-pf12-adc.service`；
+  - 05 SDR：`/root/adc/mp135_adc_stream_5ms.ko`、`/root/adc/adc_capture`、`/usr/bin/gk-sdr-radio`、`/root/mp13-sdr-once.sh`；
+  - 06 LVGLSharp：`/opt/lvglsharp-demo/lvglsharp-demo`、`/opt/lvglsharp-demo/assets/fonts/NotoSansSC-Regular.otf`、`/usr/lib/systemd/system/lvglsharp-demo.service`。
+- 驱动模块由 `mp135-v10-demo.bb` 针对本次构建内核编译（vermagic 必须与 rootfs `/lib/modules/<ver>` 匹配）。
+- 启动镜像/FIP 回归：V10 的 OP-TEE 必须保持默认日志/配置（GK 的 `CFG_TEE_CORE_LOG_LEVEL=0 CFG_STM32MP_PROVISIONING=n` 不能套到 V10，否则 BL32 会在 `Booting BL32` 后死住并触发 0x74 复位循环）；`check-image.sh` 会检查 FIP 中保留默认 OP-TEE 配置字符串。
+- 烧录包自动生成在 `build-container/tmp-glibc/deploy/release/mp13xsip-v10-lvglsharp-release-*/`，使用其中的 `FlashLayout_emmc_v10-lvglsharp-release.tsv`：0x01/0x03 使用本次生成的 USB programmer TF-A/FIP，0x04/0x05 TF-A、0x08/0x09 FIP-A/B 都来自本次构建（FIP-B 冗余写入同一 FIP），`u-boot-env` 保持 `none`；`check-image.sh` 会逐行校验 TSV 引用的文件存在且非空。
 - 服务默认状态：`lvglsharp-demo.service` 为 `disabled`；`mp13-dashboard.service` 不进入 `basic.target.wants`（避免和 early-init supervisor 的 dashboard 双开）；`time-sync.timer` 可 enabled；仪表盘由 `/usr/bin/v10-early-init` fork 的 supervisor 拉起。
 - 背光：V10 内核 DTS（`mp13xsip-v10-adc/kernel.dts`）`default-brightness-level = <0>` 是故意的，`v10-early-init` 等 fb0 就绪后写 `/sys/class/backlight/panel-backlight/brightness=2`；如果 rootfs 缺 `v10-demo-assets`/init 不是 `v10-early-init`，屏幕会黑。
 
-**完整烧录验证（有板条件时必须做一次）**：把本次新生成的 `shuhe-test-image-core` 整套镜像（FIP/TF-A/bootfs/rootfs/vendorfs/userfs + FlashLayout）用 STM32CubeProgrammer 烧到**空白 eMMC**，重启后检查：
+**完整烧录验证（有板条件时必须做一次）**：用生成的 release 目录（`RELEASE_DIR`）下的 `FlashLayout_emmc_v10-lvglsharp-release.tsv` 和配套文件，经 STM32CubeProgrammer 烧到**空白 eMMC**；从 0x01/0x03 到 0x04..0x13 必须一次完成、不出现 0x01/0x03 循环。烧完断电、恢复正常启动，连续做多次断电冷启动和热复位，串口不得出现 `Reset reason (0x74)` 循环，应进入 Linux 仪表盘。上板后检查：
 ```bash
-ssh "$BOARD_HOST" 'cat /proc/cmdline; echo; cat /sys/class/backlight/panel-backlight/brightness; echo; pidof mp13-dashboard; systemctl is-enabled lvglsharp-demo.service 2>&1; ls /usr/bin/v10-early-init'
-# 期望：cmdline 含 init=/usr/bin/v10-early-init；brightness > 0；仅一个 mp13-dashboard；lvglsharp-demo 为 disabled
+ssh "$BOARD_HOST" 'cat /proc/cmdline; echo; cat /sys/class/backlight/panel-backlight/brightness; echo; pidof mp13-dashboard; systemctl is-enabled lvglsharp-demo.service 2>&1; ls /usr/bin/v10-early-init /root/mp135_pf12_wave_smp.ko /root/adc/mp135_adc_stream_5ms.ko /root/adc/adc_capture /root/demo_chime.wav /root/video.rgb565 /root/mp13-video-play.sh'
+# 期望：cmdline 含 init=/usr/bin/v10-early-init；brightness > 0；仅一个 mp13-dashboard；lvglsharp-demo 为 disabled；演示文件齐全
 ```
-屏幕上应先看到数核智能启动画面/仪表盘（带右上角 `06 LVGLSharp`）；点 06 进入 LVGLSharp .NET 10，点“退出 EXIT”回到仪表盘。若板子不在本机网络，不要伪造上板结果；在报告中写明“已构建新镜像但未烧录”，并列出新镜像路径和时间戳。
+屏幕上应先看到数核智能启动画面/仪表盘（带右上角 `06 LVGLSharp`）；逐项点击 01 MUSIC、02 TERMINAL、03 VIDEO、04 SCOPE、05 SDR、06 LVGLSharp，确认都能进入并正常返回主界面（06 退出回仪表盘）。若板子不在本机网络，不要伪造上板结果；在报告中写明“已构建新镜像但未烧录”，并列出新镜像/release 目录路径、SHA256 和时间戳。
+
+### 4.2 发布分支与版本固定
+
+- `develop`：日常开发/修复；验证通过后再合入 `release`。
+- `release`：正式演示/交付；其 `default.xml` 与 `release.xml` 把全部子仓库（`meta-st-openstlinux`、`meta-st-stm32mp`、`openembedded-core`、`meta-openembedded`、`bitbake`、`meta-st-*`）固定到具体 commit（不再跟随分支浮动），`oe-manifest` 自身由 release commit/tag 固定。
+- `shuhe-dev` 保留与 `develop` 同步，兼容旧文档/旧命令。
+- 首个候选记录见仓库根 `RELEASE_V10.md`：`v10-demo-release-20261230-rc1`（离线构建+自动检查通过；实板验收待板卡可达后完成，再打正式 `v10-demo-release-YYYYMMDD` 标签）。归档包含 `mp13xsip-v10-lvglsharp-release-*.tar.gz`、包内 `SHA256SUMS`、构建日志、`check-image.sh` 日志与 `ARTIFACTS.sha256`。
+- 每个通过验收的正式 release 在 GitHub 打独立版本标签（如 `v10-demo-release-YYYYMMDD`），并保留锁定清单、完整烧录包、SHA256、构建日志、串口/上板测试日志和已知限制；保留上一稳定版便于回退。
 
 ## 5. 阶段 B：部署到 V10 板（仅在本机能 ssh 到板子时执行）
 
@@ -296,6 +320,11 @@ BOARD_HOST="$BOARD_HOST" "$SCRIPTS/capture.sh" ./fb.png
 | 板上还是旧看板/登录提示 | 默认应回到仪表盘；点仪表盘右上角 `06 LVGLSharp`（或 `systemctl start lvglsharp-demo.service`）。确认 `/opt/lvglsharp-demo/lvglsharp-demo` 存在、`systemctl status lvglsharp-demo` 无错误、`journalctl -u lvglsharp-demo -n 50` |
 | 板子不可达 | 板子只接在局域网/串口上；不要改网卡/路由；跳过部署并报告阶段 A 的 deb 路径 |
 | 抓屏黑/花屏 | 确认 `/dev/fb0` 是 800×480 16bpp RGB565；查看 `dmesg | tail` 和服务日志；不要把 Weston/DRM-only 板当 fbdev |
+| 01 MUSIC/03 VIDEO 没声音或没画面 | 确认 `alsa-utils`、`v10-demo-assets`（生成的 `/root/demo_chime.wav`、`/root/video.rgb565`、`/root/video.wav`、脚本）在 rootfs；`mp13-video-play.sh` 调用 `/usr/bin/mp13-video`；运行 `check-image.sh` 看缺哪项 |
+| 04 SCOPE/05 SDR 打不开 | 确认 `mp135-v10-demo` 包在镜像里且有 `/root/mp135_pf12_wave_smp.ko`、`/root/adc/mp135_adc_stream_5ms.ko`、`/root/adc/adc_capture`；模块必须与本次内核同一次构建以匹配 vermagic |
+| CubeProgrammer 在 0x01/0x03 之间循环 | 确认 release 目录/TSV 来自本次新镜像，0x01 TF-A 与 0x03 FIP 是 `*-optee-programmer-usb.*`；OP-TEE 不能带 GK 的 `CFG_TEE_CORE_LOG_LEVEL=0 CFG_STM32MP_PROVISIONING=n`（会让 BL32 在编程模式也卡住）。刷新模板重编并用 `check-image.sh` 确认 FIP 保留默认 OP-TEE 配置 |
+| 正常启动反复 `Reset reason (0x74)` / 停在 `BL2: Booting BL32` | V10 OP-TEE pager 被误编成 GK 的无日志/无 provisioning 版本；恢复默认配置（`optee-os-stm32mp_%.bbappend` 已按 `GK_MP135_FASTBOOT` 隔离），并把 FIP-A/B 都写入本次构建的新 FIP |
+| 需要长期稳定演示版本 | 使用仓库的 `release` 分支（`default.xml` 固定各子仓库 SHA）并按 §4.1 全量构建/烧录验收；日常开发用 `develop` 分支，验收通过的提交打 `v10-demo-release-*` 标签 |
 
 ## 7. 让 AI 最后输出什么
 

@@ -11,8 +11,8 @@
 mkdir -p ~/shuhe-test && cd ~/shuhe-test
 
 repo init -u https://github.com/stm32mp9527/oe-manifest.git \
-          -b shuhe-dev \
-          -m default.xml
+          -b develop \
+          -m default.xml     # 稳定交付/复现固定版本用 -b release
 
 repo sync
 ```

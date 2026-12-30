@@ -3,7 +3,7 @@ DESCRIPTION = "Board runtime used by the V10 full image: /usr/bin/v10-early-init
 LICENSE = "CLOSED"
 LIC_FILES_CHKSUM = ""
 
-SRC_URI = "file://etc file://root file://usr"
+SRC_URI = "file://etc file://root file://usr file://gen_demo_media.py"
 S = "${WORKDIR}"
 B = "${WORKDIR}/build"
 
@@ -29,6 +29,13 @@ do_install() {
     install -m 0755 ${S}/root/mp13-sdr-once.sh ${D}/root/
     install -m 0755 ${S}/root/adc/use-5ms.sh ${D}/root/adc/
     install -m 0755 ${S}/root/pwm-dac-load.sh ${D}/root/
+    install -m 0755 ${S}/root/pwm_wav_loop.sh ${D}/root/
+    install -m 0755 ${S}/root/pwm_wav_loop_stop.sh ${D}/root/
+    install -m 0755 ${S}/root/pwm_mp3_loop.sh ${D}/root/
+    install -m 0755 ${S}/root/pwm_mp3_loop_stop.sh ${D}/root/
+    install -m 0755 ${S}/root/mp13-video-play.sh ${D}/root/
+    # Legally redistributable demo audio/video generated at build time.
+    python3 ${S}/gen_demo_media.py ${D}/root
 
     install -m 0644 ${S}/etc/v10-panel-flip ${D}${sysconfdir}/
     install -m 0644 ${S}/etc/lcd.conf ${D}${sysconfdir}/
@@ -70,6 +77,14 @@ FILES:${PN} += " \
     /root/mp13-sdr-once.sh \
     /root/adc/use-5ms.sh \
     /root/pwm-dac-load.sh \
+    /root/pwm_wav_loop.sh \
+    /root/pwm_wav_loop_stop.sh \
+    /root/pwm_mp3_loop.sh \
+    /root/pwm_mp3_loop_stop.sh \
+    /root/mp13-video-play.sh \
+    /root/demo_chime.wav \
+    /root/video.wav \
+    /root/video.rgb565 \
     ${sysconfdir}/v10-panel-flip \
     ${sysconfdir}/lcd.conf \
     ${sysconfdir}/systemd/system \

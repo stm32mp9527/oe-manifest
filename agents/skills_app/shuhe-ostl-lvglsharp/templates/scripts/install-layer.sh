@@ -20,7 +20,7 @@ if [ "$BOARD_KIND" != "generic" ]; then
     echo "[ok] board layer already exists: $BOARD_LAYER_DST"
     # Existing workspaces may hold an old meta-mp135 snapshot missing the V10
     # early-init/backlight/dashboard-entry fixes. Warn loudly; caller decides.
-    for _f in conf/machine/mp13xsip-v10.conf recipes-apps/v10-demo-assets/v10-demo-assets.bb recipes-bsp/u-boot/stm32mp-extlinux.bbappend; do
+    for _f in conf/machine/mp13xsip-v10.conf recipes-apps/v10-demo-assets/v10-demo-assets.bb recipes-kernel/mp135-v10-demo/mp135-v10-demo.bb recipes-bsp/u-boot/stm32mp-extlinux.bbappend recipes-security/optee/optee-os-stm32mp_%.bbappend; do
       if [ -f "$TEMPLATES/meta-mp135/$_f" ] && ! cmp -s "$TEMPLATES/meta-mp135/$_f" "$BOARD_LAYER_DST/$_f"; then
         echo "[warn] $BOARD_LAYER_DST/$_f differs from repo template." >&2
         echo "[warn] For V10 full-image fixes run: FORCE_BOARD_LAYER=1 $0" >&2

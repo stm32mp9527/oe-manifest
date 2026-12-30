@@ -275,7 +275,7 @@ static void action_music(void) {
     } else {
         system("/root/pwm_mp3_loop_stop.sh >/dev/null 2>&1");
         system("/root/pwm_wav_loop_stop.sh >/dev/null 2>&1");
-        system("setsid /root/pwm_wav_loop.sh /root/juebieshu.wav "
+        system("setsid /root/pwm_wav_loop.sh /root/demo_chime.wav "
                ">/tmp/pwm_wav_loop.log 2>&1 </dev/null &");
         /* Music preset: only the two requested scope ranges.  Trigger,
            coupling, invert, cursors, level, position and RUN state are
