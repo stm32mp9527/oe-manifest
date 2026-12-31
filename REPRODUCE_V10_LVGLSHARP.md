@@ -284,7 +284,7 @@ ssh "$BOARD_HOST" 'cat /proc/cmdline; echo; cat /sys/class/backlight/panel-backl
 - `develop`：日常开发/修复；验证通过后再合入 `release`。
 - `release`：正式演示/交付；其 `default.xml` 与 `release.xml` 把全部子仓库（`meta-st-openstlinux`、`meta-st-stm32mp`、`openembedded-core`、`meta-openembedded`、`bitbake`、`meta-st-*`）固定到具体 commit（不再跟随分支浮动），`oe-manifest` 自身由 release commit/tag 固定。
 - `shuhe-dev` 保留与 `develop` 同步，兼容旧文档/旧命令。
-- 当前正式版本记录见仓库根 `RELEASE_V10.md`：`v10-demo-release-20261231`（当前正式包 `20261231-183302`：离线完整构建/检查通过；V10 5 寸小屏实板已验证启动、仪表盘、六个演示功能与 LVGLSharp 鼠标交互/退出返回；2026-12-31 已恢复 ADC5 DTB/SCOPE、把 SDR 切回短波 5–15 MHz 版并加入完整字体/第三方许可文件；旧 `20261230-rc1`、`20261231-163943`、`20261231-174803` 已由新包取代）。归档包含 `mp13xsip-v10-lvglsharp-release-20261231-183302.tar.gz`、包内 `SHA256SUMS`、构建/检查日志与 `ARTIFACTS-183302.sha256`。
+- 当前正式版本记录见仓库根 `RELEASE_V10.md`：`v10-demo-release-20261231`（当前正式包 `20261231-183302`：离线完整构建/检查通过；此前同基线包已在 V10 5 寸小屏实板验证启动、仪表盘、01–03、SCOPE 与 06 LVGLSharp 鼠标交互/退出返回；2026-12-31 已恢复 ADC5 DTB/SCOPE、把 SDR 切回短波 5–15 MHz 版并加入完整字体/第三方许可文件；最终 `183302` 的短波 SDR 上板/退出复测因发布时板子被并行会话占用而待补做，详见 `RELEASE_V10.md`；旧 `20261230-rc1`、`20261231-163943`、`20261231-174803` 已由新包取代）。归档包含 `mp13xsip-v10-lvglsharp-release-20261231-183302.tar.gz`、包内 `SHA256SUMS`、构建/检查日志与 `ARTIFACTS-183302.sha256`。
 - 每个通过验收的正式 release 在 GitHub 打独立版本标签（如 `v10-demo-release-YYYYMMDD`），并保留锁定清单、完整烧录包、SHA256、构建日志、串口/上板测试日志和已知限制；保留上一稳定版便于回退。
 
 ### 4.3 字体、素材和第三方许可合规（领导要求“不能有任何侵权”）
