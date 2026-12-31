@@ -5,7 +5,10 @@ S = "${WORKDIR}"
 do_compile() {
     ${CC} ${CFLAGS} ${LDFLAGS} -O2 -o mp13-ui ${WORKDIR}/dashboard-auto.c -I${WORKDIR} -lm
     ${CC} ${CFLAGS} ${LDFLAGS} -O2 -o mp13-base ${WORKDIR}/dashboard-auto-base.c -I${WORKDIR} -lm
-    ${CC} ${CFLAGS} ${LDFLAGS} -O2 -o gk-sdr-radio ${WORKDIR}/gk_sdr_radio.c -I${WORKDIR} -lm
+    # 2026-12-22 SDR baseline: the service script owns the ADC module switch,
+    # so the installed binary must be built with NO_ADC_ENTER.  Keep the same
+    # NEON/VFPv4 codegen as the proven V10 binary (disable auto-vectorization).
+    ${CC} ${CFLAGS} ${LDFLAGS} -O2 -DNO_ADC_ENTER -fno-tree-vectorize -o gk-sdr-radio ${WORKDIR}/gk_sdr_radio.c -I${WORKDIR} -lm
     ${CC} ${CFLAGS} ${LDFLAGS} -O2 -o gk-sdr-dashboard ${WORKDIR}/gk_sdr_dashboard_lcd.c -I${WORKDIR} -lm
     ${CC} ${CFLAGS} ${LDFLAGS} -O2 -DFLIP_X=0 -o mp13-ui-nof ${WORKDIR}/dashboard-auto.c -I${WORKDIR} -lm
     ${CC} ${CFLAGS} ${LDFLAGS} -O2 -DFLIP_X=0 -o mp13-base-nof ${WORKDIR}/dashboard-auto-base.c -I${WORKDIR} -lm

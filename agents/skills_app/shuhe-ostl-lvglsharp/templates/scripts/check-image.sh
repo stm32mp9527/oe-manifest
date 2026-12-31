@@ -91,10 +91,34 @@ if command -v dtc >/dev/null 2>&1; then
     else
       fail "bootfs DTB default panel profile is not 5in (rotation 0x01); current small screen will be rotated"
     fi
+    if grep -q 'shuhe,channels = <0x05>' "$TMP/boot.dts" && \
+       grep -q 'shuhe,scope-channel = <0x06>' "$TMP/boot.dts"; then
+      pass "bootfs DTB ADC5 SDR/SCOPE profile (channels=5, scope-channel=6)"
+    else
+      fail "bootfs DTB missing restored ADC5 SDR/SCOPE properties (channels=5, scope-channel=6)"
+    fi
   else
     fail "cannot dump bootfs DTB for panel profile check"
   fi
 fi
+
+echo "== restored SDR/SCOPE panel asset checks"
+for _panel in panel-5.dtb:1d93a8c79ed17d4e0ee921ec6675808560d67d9d086a20ef7de677f53af26da4 \
+               panel-7.dtb:a820df60230e3470f4b3a32e84076b56eb1b0b8f1b4c9674c6e617b6394da4e1; do
+  _name="${_panel%%:*}"
+  _want="${_panel##*:}"
+  _out="$TMP/$_name"
+  if debugfs -R "dump /usr/share/v10-panel/$_name $_out" "$ROOTFS" >/dev/null 2>&1 && [ -s "$_out" ]; then
+    _got="$(sha256sum "$_out" | awk '{print $1}')"
+    if [ "$_got" = "$_want" ]; then
+      pass "rootfs panel asset $_name matches 2026-12-22 baseline"
+    else
+      fail "rootfs panel asset $_name hash mismatch (got $_got, want $_want)"
+    fi
+  else
+    fail "cannot dump rootfs panel asset $_name"
+  fi
+done
 
 echo "== module/kernel vermagic checks"
 root_must_have "/lib/modules"

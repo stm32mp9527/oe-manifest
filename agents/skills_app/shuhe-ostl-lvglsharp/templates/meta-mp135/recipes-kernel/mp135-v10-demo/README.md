@@ -1,25 +1,34 @@
 # MP13xSIP V10 demo drivers/tools (source of truth)
 
-V10 ADC analog input is **PF12 / ADC1_INP6 / channel 6** (40-pin header), never PC0.
+Current V10 ADC5 single-ended baseline (restored 2026-12-22 pre-flash state):
+- SDR: **PB1 / ADC1_INP5 / channel 5** (`shuhe,channels = <5>`);
+- SCOPE: **PF12 / ADC1_INP6 / channel 6** (`shuhe,scope-channel = <6>`);
+- PF12 + PB1 both ANALOG in `adc1_in0_pins_a`; `&ethernet1` (end0) disabled; end1 works.
 
 Files:
 - `mp135_adc_stream.c` (+ `mp135_adc_stream_uapi.h`, `mp135_adc_math.h`):
-  out-of-tree 5 MS/s ADC stream driver (`driver-final`, matches rootfs
+  out-of-tree high-rate ADC stream driver (`driver-final`, matches rootfs
   `/root/adc/mp135_adc_stream_5ms.ko`). It reads `shuhe,channels` from DT;
-  user space must select channel 6 (`adc_capture -c 6`) or omit `-c`.
+  user space selects channel 5 via DTB or `adc_capture -c 5` (SDR does not pass
+  `-c`; it uses DTB channel 5). Source is unchanged from the proven Dec-21 driver.
 - `mp135_pf12_wave.c`: finite-waveform sysfs driver for the dashboard
-  oscilloscope (`/root/mp135_pf12_wave_smp.ko`). Hard-coded SQR1 channel 6.
-- `snd-pwm-dac.c`: PWM DAC ALSA driver (`/root/snd-pwm-dac.ko`).
-  Fixed 2026-12-18: use `hrtimer_forward_now()` so a late callback skips
-  missed 48 kHz periods instead of catch-up storming and starving the A7.
-- `adc_capture.c`: zero-copy ring reader. Fixed 2026-12-18: detect FIFO
-  output and use a 64 KB stdio buffer instead of 1 MB, so SDR receives
-  blocks without 100 ms batching.
+  oscilloscope (`/root/mp135_pf12_wave_smp.ko`). Reads `shuhe,scope-channel`
+  (probe log should say `ch6`), supports `samples=20000/30000`; source unchanged.
+- `snd-pwm-dac.c`: PWM DAC ALSA driver (`/root/snd-pwm-dac.ko`), restored
+  2026-12-22 version supporting **16000 Hz and 48000 Hz**, with the XRUN hard-lock
+  fix and hrtimer catch-up (`hrtimer_forward` with cap) needed by SDR 16 kHz audio.
+- `adc_capture.c`: zero-copy ring reader, restored 2026-12-22 version:
+  no `poll(EPOLLERR)` busy loop, writes directly to the FIFO in 64 KB chunks,
+  handles SIGTERM/SIGINT gracefully and prints driver statistics.
 
 Build notes: modules are built against
 `build-container/tmp-glibc/work-shared/mp13xsip-v10-adc/kernel-build-artifacts`
 with the `arm-ostl-linux-gnueabi` cross toolchain; `adc_capture.c` links
-`mp135_adc_stream_uapi.h`.
+`mp135_adc_stream_uapi.h`. `gk-sdr-radio` source is the 2026-12-22 optimized
+version (3.947 MS/s SMP=1, CIC R=16 + FIR, 16 kHz audio, 0.5 s ALSA/1 MB pipe/4 s
+ring, 4th-order CIC R=6 + 16K FFT search, full-channel CNR) and is compiled by
+`lcd-fix.bb` with `-DNO_ADC_ENTER -fno-tree-vectorize` so `/root/mp13-sdr-once.sh`
+owns the ADC module switch and codegen matches the proven pre-flash binary.
 
 2026-12-18 real-board fixes:
 - `snd-pwm-dac.c` hard-lock root cause: when ALSA detected an XRUN inside the

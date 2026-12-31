@@ -13,29 +13,15 @@
 		};
 	};
 
-	/* MP13xSIP V10 ADC: PF12 = ADC1_INP6, brought out on the 40-pin header.
-	 * Do not confuse with PC0/ADC1_INP0 (a different board's channel). */
-	adc1_in6_pins_a: adc1-in6-0 {
-		pins {
-			pinmux = <STM32_PINMUX('F', 12, ANALOG)>;
-		};
-	};
-
-	/* Reworked V10 ADC5 differential pair:
-	 * PB1 = ADC1_INP5 (ADC5P), PB0 = ADC1_INN5 (ADC5N).
-	 * PB0/PB1 are shared with ETH1_RGMII_RXD2/RXD3: only use this
-	 * pinctrl on boards where ETH1 is reworked away (disable &ethernet1). */
-	adc1_in5_diff_pins_a: adc1-in5-diff-0 {
-		pins {
-			pinmux = <STM32_PINMUX('B', 1, ANALOG)>, /* ADC1_INP5 / ADC5P */
-				 <STM32_PINMUX('B', 0, ANALOG)>; /* ADC1_INN5 / ADC5N */
-		};
-	};
-
-	/* Legacy PC0 pinmux kept only for reference/other experiments. */
+	/* V10 ADC5 single-ended board: PB1 = ADC1_INP5 (SDR) and
+	 * PF12 = ADC1_INP6 (SCOPE) must both be in ANALOG mode.
+	 * PB0/PB1 are shared with ETH1_RGMII_RXD2/RXD3, so &ethernet1 is
+	 * disabled below.  Keep the historical node label/name (adc1-in0-0)
+	 * so the 2026-12-22 proven DTB layout is preserved. */
 	adc1_in0_pins_a: adc1-in0-0 {
 		pins {
-			pinmux = <STM32_PINMUX('C', 0, ANALOG)>;
+			pinmux = <STM32_PINMUX('F', 12, ANALOG)>, /* ADC1_INP6 / SCOPE PF12 */
+				 <STM32_PINMUX('B', 1, ANALOG)>;  /* ADC1_INP5 / SDR PB1 */
 		};
 	};
 

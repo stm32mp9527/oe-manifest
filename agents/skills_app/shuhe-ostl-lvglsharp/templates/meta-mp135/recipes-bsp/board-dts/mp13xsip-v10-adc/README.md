@@ -59,11 +59,15 @@ VCO = 1000MHz；`divmn=<2 124>`。**不要**再把 Q 改成 59（那是只跑 ET
 - 硬件翻转后应用全部按正方向绘制（DTB 的 `panel-flip-x/y` 固定为 0），
   `v10-early-init` 仍按 DTB 生成 `/etc/v10-panel-flip`（含 `FLIP_*`/`INVERT_*`
   与 `GK_*`）供触摸反向和旧 DTB 回退使用；各 service 通过
-  `EnvironmentFile=-/etc/v10-panel-flip`/脚本读取。U-Boot 固定加载 bootfs 的
-  `stm32mp135f-mp13xsip-v10-dmaprio.dtb`。
-- 生成 5" DTB：基于默认 `kernel.dts`（7"，已为统一 5" 时序），只把 `/chosen`
-  改为 `v10,ltdc-rotation = <0x01>`、`v10,panel-invert-y = <0>`（flip-x/y 均 0），
-  用 `dtc -I dts -O dtb` 编译后放入 5" 包 bootfs 的同名 DTB。
+  `EnvironmentFile=-/etc/v10-panel-flip`/脚本读取。当前 Yocto 镜像由
+  `stm32mp-extlinux` 生成 `/extlinux/extlinux.conf`，`FDT` 指向
+  `/stm32mp135f-mp13xsip-v10-adc.dtb`；`lcd-sync` 会解析实际 FDT 名并替换
+  `/usr/share/v10-panel/panel-{5,7}.dtb`（同时兼容旧 `-dmaprio.dtb`）。
+- 当前默认 `kernel.dts` 为 **5 寸小屏** `/chosen`（`v10,ltdc-rotation = <0x01>`、
+  `v10,panel-invert-y = <0>`）；`panel-5.dtb` SHA256
+  `1d93a8c79ed17d4e0ee921ec6675808560d67d9d086a20ef7de677f53af26da4`、
+  `panel-7.dtb` SHA256 `a820df60230e3470f4b3a32e84076b56eb1b0b8f1b4c9674c6e617b6394da4e1`
+  （2026-12-22 烧录前基线，经实板验证）。7" 用 `lcd-sync 7` 后 `reboot`。
 - 兼容性：若旧 DTB 没有 `v10,ltdc-rotation`，内核硬件方向为 0，旧 `panel-flip`
   软件翻转仍可按原逻辑生效；若旧 DTB 没有 `panel-flip` 属性，early-init 回退读取
   现有 `/etc/v10-panel-flip`。
@@ -103,20 +107,37 @@ VCO = 1000MHz；`divmn=<2 124>`。**不要**再把 Q 改成 59（那是只跑 ET
 - PD3/TIM2_CH1 = **AF3**（已验证；AF1/AF2 都会导致 `invalid function`、PWM probe 失败）。
 - `panel-dpi` 由 `panel-simple` 支持，内核配置已含。
 
-## ADC 高速采集（V10：PF12 / ADC1_INP6 / channel 6）
+## ADC 高速采集（当前 V10 ADC5 单端基线：SDR PB1/ch5 + SCOPE PF12/ch6）
 
-- **V10 的 ADC 输入固定为 PF12 = ADC1_INP6 = channel 6**，由 40pin 排针引出；
-  不是 PC0/INP0。用户侧 `adc_capture` **必须用 `-c 6`（或不传 `-c` 让驱动用 DT 的 6）**；
-  传 `-c 0` 会覆盖 DTB 配置，把采样切到 PC0，SDR 会读错引脚。
-- `kernel.dts` 的 `&adc_1` 置 `disabled`，由 `shuhe,mp135-adc-stream` 独立驱动独占：
-  `adc-stream@48003000`，`pinctrl-0 = <&adc1_in6_pins_a>`（PF12 ANALOG），
-  `shuhe,channels = <6>`，`dmas = <&dmamux1 9 0x30400 ...>`（very high priority）。
-- 示波器有限采集模块 `mp135_pf12_wave_smp.ko` 同样硬编码 SQR1 = channel 6 (PF12)。
-- ADC2 在 OP-TEE 中是 **secure**（`DECPROT(ADC2, S_RW)` + `CLK_ADC2_CKPER`），
-  Linux 没有 `adc2/adc2_k` 时钟节点，不能直接用；要用 ADC2 必须改 OP-TEE 并重刷。
-- PLL4R = 75 MHz（VCO900，`divmn=<3 149>`、`div_pqr=<8 26 11>`），
-  ADC1_K=75 MHz、15 cycles → **5.0 MS/s**。
-- 驱动/工具/报告：`<WORKSPACE>/adc-mp135`（备份包含 patch、DTB、.ko、工具和日志）。
+- **当前实板是 ADC5 单端改造 V10（2026-12-22 烧录前基线，已恢复）**：
+  - **SDR**：`PB1 = ADC1_INP5`，单端，`shuhe,channels = <5>`（默认 Fast channel 5）；
+  - **SCOPE**：`PF12 = ADC1_INP6`，单端，`shuhe,scope-channel = <6>`；
+  - `adc1_in0_pins_a: adc1-in0-0` 同时把 PF12 和 PB1 配为 ANALOG；
+  - PB0/PB1 与 ETH1 共用，因此 `&ethernet1 { status = "disabled"; }`（**end0 不可用**，
+    end1 静态 `10.0.1.102/24` 正常工作；仪表盘显示 NET/END1）；
+  - 热保护恢复为 passive 90 °C / critical 105 °C；
+  - `adc-stream@48003000` 使用 `pinctrl-0 = <&adc1_in0_pins_a>`、
+    `shuhe,channels = <5>`、`shuhe,scope-channel = <6>`，
+    `dmas = <&dmamux1 9 0x30400 ...>`；`&adc_1` disabled，ADC1 IIO `channel@6` + `channel@12`。
+- 用户侧 `adc_capture` 不传 `-c`，由驱动读取 DTB 的 `shuhe,channels=<5>`；SDR 以
+  `-r 3947368`（SMP=1，约 3.947 MS/s）采样；SCOPE 有限采集模块
+  `mp135_pf12_wave_smp.ko` 读取 `shuhe,scope-channel`，固定 PF12/ch6，支持
+  `samples=30000`。
+- 若把 DTB 改回标准板的 `shuhe,channels=<6>` 并删除 `scope-channel`，SDR 会读错
+  PF12 而不是 PB1，SCOPE 也会回归；`check-image.sh` 会检查 bootfs DTB 同时存在
+  `channels=<0x05>` 和 `scope-channel=<0x06>`，并检查 `panel-5/7.dtb` 哈希。
+- ADC2 在 OP-TEE 中为 `DECPROT_NS_RW`（本 machine 已放开），VREFINT channel 13；
+  但 SDR/SCOPE 产品路径只使用 ADC1。
+- 历史：标准 V10 原为 PF12/ch6 单端；`adc5diff/` 为更早的 PB1/PB0 差分实验模板
+  （当前基线**不用**差分，不要加 `shuhe,diff-mask`）；`adc5se/` 存放 2026-12-22
+  双屏模板（与 rootfs `/usr/share/v10-panel/panel-{5,7}.dtb` 相同哈希）。
+
+## 历史：标准 V10 PF12/ADC1_INP6（channel 6）说明
+
+- 标准 V10 的 ADC 输入为 PF12 = ADC1_INP6 = channel 6；不是 PC0/INP0。用户侧
+  `adc_capture` 传 `-c 0` 会覆盖 DTB 配置把采样切到 PC0。
+- 历史 PLL4R 说明：ADC1_K=75 MHz 时 5 MS/s 满速；当前 SDR 使用 SMP=1 →
+  3.947 MS/s（见 2026-12-22 基线说明）。
 
 ## 构建
 
@@ -143,10 +164,13 @@ tools/build-board.sh mp13xsip-v10
   标准板 `kernel.dts` 保持 PF12/channel 6 single-ended 与 ETH1 不变。
 
 
-## ADC5 单端改造板（2026-12-21 当前临时方案）
+## ADC5 单端改造板（2026-12-22 当前基线，已恢复到 Yocto 模板）
 
-- 单端只用 PB1（`ADC1_INP5`，通道 5 Fast channel），PB0/ADC5N 不参与单端通道；
-  DTB 中 pinctrl 仅 PB1 ANALOG，移除 `shuhe,diff-mask`，`shuhe,channels = <5>`。
+- 单端只用 PB1（`ADC1_INP5`，通道 5 Fast channel）给 SDR；PF12（`ADC1_INP6`，通道 6）
+  给 SCOPE；PB0/ADC5N 不参与单端通道。DTB 中 `adc1_in0_pins_a` 同时配置 PB1+PF12 ANALOG，
+  不加 `shuhe,diff-mask`，`shuhe,channels = <5>`、`shuhe,scope-channel = <6>`；
+  `&ethernet1 { status = "disabled"; }`；热保护 90/105 °C。
 - 单端输入范围 0–3.3V，PB1 需 1.65V 偏置（隔直+偏置网络）；有源天线屏蔽/负端接板子 GND。
-- 已验证模板：`adc5se/panel-5.dtb`（`83c785dd…`）与 `adc5se/panel-7.dtb`
-  （`1701977f…`）。1MHz 信号发生器和有源天线单端接法已能测到 1MHz 谱线。
+- 已验证模板：`adc5se/panel-5.dtb`（`1d93a8c7…`）与 `adc5se/panel-7.dtb`
+  （`a820df60…`）。1MHz 信号发生器和有源天线单端接法已能测到 1MHz 谱线；
+  2026-12-22 实板验证 SDR 3.947 MS/s 连续 100 s+ 无 overrun/gap、16 kHz 音频无 underrun。

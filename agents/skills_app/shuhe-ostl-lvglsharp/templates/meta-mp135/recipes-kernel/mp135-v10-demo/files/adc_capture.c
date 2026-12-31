@@ -8,11 +8,17 @@
  * The output is raw little-endian uint16_t samples, in scan order.  A
  * human-readable sidecar (out.raw.txt) records caps/config/stats so the
  * capture can be reproduced and checked later.
+ *
+ * This reader intentionally does NOT use poll() on /dev/mp135-adc0: the
+ * driver sets EPOLLERR permanently after the first hardware gap, which
+ * makes poll() return immediately forever and busy-spin a full CPU core.
+ * It polls the mmap'd producer head pointer with a short sleep instead.
  */
 #define _GNU_SOURCE
 #include <errno.h>
 #include <fcntl.h>
 #include <poll.h>
+#include <signal.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -24,6 +30,25 @@
 #include <sys/stat.h>
 
 #include "mp135_adc_stream_uapi.h"
+
+static volatile sig_atomic_t stop_req;
+
+static void on_signal(int sig)
+{
+	(void)sig;
+	stop_req = 1;
+}
+
+static void install_signals(void)
+{
+	struct sigaction sa;
+	memset(&sa, 0, sizeof(sa));
+	sa.sa_handler = on_signal;
+	sigemptyset(&sa.sa_mask);
+	sa.sa_flags = 0; /* interrupt blocking write/usleep */
+	sigaction(SIGTERM, &sa, NULL);
+	sigaction(SIGINT, &sa, NULL);
+}
 
 static double now_s(void)
 {
@@ -37,6 +62,32 @@ static void usage(const char *p)
 	fprintf(stderr,
 		"usage: %s [-d dev] [-c channel] [-r rate_hz] [-b block_bytes]\n"
 		"          [-n n_blocks] [-s seconds] out.raw\n", p);
+}
+
+static int write_full(int fd, const uint8_t *p, size_t n)
+{
+	while (n > 0 && !stop_req) {
+		ssize_t w = write(fd, p, n);
+		if (w > 0) {
+			p += w;
+			n -= (size_t)w;
+			continue;
+		}
+		if (w == 0)
+			return -1;
+		if (w < 0 && errno == EINTR) {
+			if (stop_req)
+				return -1;
+			continue;
+		}
+		if (w < 0 && errno == EAGAIN) {
+			struct timespec ts = { 0, 1000000 };
+			nanosleep(&ts, NULL);
+			continue;
+		}
+		return -1;
+	}
+	return stop_req ? -1 : 0;
 }
 
 int main(int argc, char **argv)
@@ -63,6 +114,7 @@ int main(int argc, char **argv)
 		return 2;
 	}
 	const char *out = argv[optind];
+	install_signals();
 
 	int fd = open(dev, O_RDWR | O_CLOEXEC);
 	if (fd < 0) {
@@ -114,19 +166,13 @@ int main(int argc, char **argv)
 		return 2;
 	}
 
-	FILE *f = fopen(out, "wb");
-	if (!f) {
+	int outfd = open(out, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+	if (outfd < 0) {
 		perror(out);
 		return 2;
 	}
-	/* Large file buffering is good for raw files, but a 1 MB stdio buffer
-	 * on a FIFO delays every SDR block by 100 ms and delivers data in big
-	 * bursts.  Flush a FIFO in 64 KB blocks so the UI stays smooth. */
-	size_t outbuf = 1 << 20;
 	struct stat ost;
-	if (fstat(fileno(f), &ost) == 0 && S_ISFIFO(ost.st_mode))
-		outbuf = 64 << 10;
-	setvbuf(f, NULL, _IOFBF, outbuf);
+	int is_fifo = (fstat(outfd, &ost) == 0 && S_ISFIFO(ost.st_mode));
 
 	if (ioctl(fd, MP135_ADC_IOC_RESET_STATS, 0) < 0)
 		perror("RESET_STATS");
@@ -136,18 +182,24 @@ int main(int argc, char **argv)
 	}
 
 	uint64_t bytes = 0, lost = 0, resync = 0;
-	double t0 = now_s(), t1 = t0;
+	double t0 = now_s(), t1 = t0, last_log = t0;
 	uint64_t tail = ctrl->read_offset;
 
-	while ((t1 = now_s()) - t0 < seconds) {
-		/* Read the mmap'd head directly.  poll() returns EPOLLERR
-		 * permanently once the driver has counted one overrun/gap, which
-		 * turned this loop into a 2000-wakeups/s busy loop.  A short
-		 * sleep when the ring is empty is enough: the ring holds 105 ms
-		 * of data at 5 MS/s, while blocks arrive every 6.5 ms. */
+	while (!stop_req && (t1 = now_s()) - t0 < seconds) {
+		if (t1 - last_log >= 10.0) {
+			last_log = t1;
+			fprintf(stderr,
+				"adc_capture: %.1fs %.2f MS/s lost=%llu resync=%llu drv_ovr=%llu drv_gaps=%llu\n",
+				t1 - t0, bytes / 2.0 / (t1 - t0) / 1e6,
+				(unsigned long long)lost,
+				(unsigned long long)resync,
+				(unsigned long long)ctrl->overruns,
+				(unsigned long long)ctrl->gap_events);
+		}
 		uint64_t head = ctrl->write_offset;
 		if (head == tail) {
-			usleep(1000);
+			struct timespec ts = { 0, 500000 }; /* 0.5 ms */
+			nanosleep(&ts, NULL);
 			continue;
 		}
 
@@ -158,13 +210,20 @@ int main(int argc, char **argv)
 			tail = head - ring_size;
 		}
 
-		while (tail != head) {
+		while (tail != head && !stop_req) {
 			size_t off = (size_t)(tail % ring_size);
 			size_t n = (size_t)(head - tail);
 			if (n > ring_size - off)
 				n = ring_size - off;
-			if (fwrite(ring + off, 1, n, f) != n) {
-				perror("fwrite");
+			/* 64 KB chunks keep pipe writes responsive to signals. */
+			if (n > (64u << 10))
+				n = 64u << 10;
+			n &= ~(size_t)1;
+			if (!n)
+				break;
+			if (write_full(outfd, ring + off, n) < 0) {
+				if (!stop_req)
+					perror("write");
 				goto out;
 			}
 			bytes += n;
@@ -184,42 +243,46 @@ out:
 	memset(&pos, 0, sizeof(pos));
 	ioctl(fd, MP135_ADC_IOC_GET_POSITION, &pos);
 
+	t1 = now_s();
 	double elapsed = t1 - t0;
 	double actual = elapsed > 0 ? (bytes / 2) / elapsed : 0.0;
-	fflush(f);
-	fsync(fileno(f));
-	fclose(f);
+	if (!is_fifo) {
+		fsync(outfd);
+	}
+	close(outfd);
 
-	char side[4096];
-	snprintf(side, sizeof(side), "%s.txt", out);
-	FILE *s = fopen(side, "w");
-	if (s) {
-		fprintf(s, "api_version=%u\n", caps.api_version);
-		fprintf(s, "sample_clock_hz=%u\n", caps.sample_clock_hz);
-		fprintf(s, "max_rate_hz=%u\n", caps.max_rate_hz);
-		fprintf(s, "channels=%u\n", cfg.n_channels);
-		for (unsigned int i = 0; i < cfg.n_channels; i++)
-			fprintf(s, "channel%u=%u smp%u=%u\n", i, cfg.channel[i],
-				i, cfg.smp_cycles[i]);
-		fprintf(s, "rate_hz=%u\n", cfg.rate_hz);
-		fprintf(s, "block_bytes=%u\n", cfg.block_bytes);
-		fprintf(s, "n_blocks=%u\n", cfg.n_blocks);
-		fprintf(s, "seconds=%.3f\n", elapsed);
-		fprintf(s, "bytes=%llu\n", (unsigned long long)bytes);
-		fprintf(s, "samples=%llu\n", (unsigned long long)(bytes / 2));
-		fprintf(s, "actual_rate_hz=%.0f\n", actual);
-		fprintf(s, "reader_lost_bytes=%llu\n", (unsigned long long)lost);
-		fprintf(s, "reader_resyncs=%llu\n", (unsigned long long)resync);
-		fprintf(s, "overruns=%u\n", st.overruns);
-		fprintf(s, "gap_events=%llu\n", (unsigned long long)st.gap_events);
-		fprintf(s, "samples_lost=%llu\n", (unsigned long long)st.samples_lost);
-		fprintf(s, "blocks_published=%llu\n",
-			(unsigned long long)st.blocks_published);
-		fprintf(s, "blocks_discarded=%llu\n",
-			(unsigned long long)st.blocks_discarded);
-		fprintf(s, "max_isr_gap_us=%u\n", st.max_isr_gap_us);
-		fprintf(s, "state=%u\n", pos.state);
-		fclose(s);
+	if (!is_fifo) {
+		char side[4096];
+		snprintf(side, sizeof(side), "%s.txt", out);
+		FILE *s = fopen(side, "w");
+		if (s) {
+			fprintf(s, "api_version=%u\n", caps.api_version);
+			fprintf(s, "sample_clock_hz=%u\n", caps.sample_clock_hz);
+			fprintf(s, "max_rate_hz=%u\n", caps.max_rate_hz);
+			fprintf(s, "channels=%u\n", cfg.n_channels);
+			for (unsigned int i = 0; i < cfg.n_channels; i++)
+				fprintf(s, "channel%u=%u smp%u=%u\n", i, cfg.channel[i],
+					i, cfg.smp_cycles[i]);
+			fprintf(s, "rate_hz=%u\n", cfg.rate_hz);
+			fprintf(s, "block_bytes=%u\n", cfg.block_bytes);
+			fprintf(s, "n_blocks=%u\n", cfg.n_blocks);
+			fprintf(s, "seconds=%.3f\n", elapsed);
+			fprintf(s, "bytes=%llu\n", (unsigned long long)bytes);
+			fprintf(s, "samples=%llu\n", (unsigned long long)(bytes / 2));
+			fprintf(s, "actual_rate_hz=%.0f\n", actual);
+			fprintf(s, "reader_lost_bytes=%llu\n", (unsigned long long)lost);
+			fprintf(s, "reader_resyncs=%llu\n", (unsigned long long)resync);
+			fprintf(s, "overruns=%u\n", st.overruns);
+			fprintf(s, "gap_events=%llu\n", (unsigned long long)st.gap_events);
+			fprintf(s, "samples_lost=%llu\n", (unsigned long long)st.samples_lost);
+			fprintf(s, "blocks_published=%llu\n",
+				(unsigned long long)st.blocks_published);
+			fprintf(s, "blocks_discarded=%llu\n",
+				(unsigned long long)st.blocks_discarded);
+			fprintf(s, "max_isr_gap_us=%u\n", st.max_isr_gap_us);
+			fprintf(s, "state=%u\n", pos.state);
+			fclose(s);
+		}
 	}
 
 	printf("capture: %s  %.3f s  %llu bytes  %.0f samples/s\n",

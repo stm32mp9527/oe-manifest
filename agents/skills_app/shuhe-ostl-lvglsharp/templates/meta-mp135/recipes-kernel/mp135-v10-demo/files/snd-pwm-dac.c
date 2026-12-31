@@ -73,8 +73,8 @@ static const struct snd_pcm_hardware pwm_dac_hw = {
 	.info		= SNDRV_PCM_INFO_INTERLEAVED |
 			  SNDRV_PCM_INFO_BLOCK_TRANSFER,
 	.formats	= SNDRV_PCM_FMTBIT_S16_LE,
-	.rates		= SNDRV_PCM_RATE_48000,
-	.rate_min	= 48000,
+	.rates		= SNDRV_PCM_RATE_16000 | SNDRV_PCM_RATE_48000,
+	.rate_min	= 16000,
 	.rate_max	= 48000,
 	.channels_min	= 2,
 	.channels_max	= 2,
@@ -173,7 +173,21 @@ static enum hrtimer_restart pwm_dac_timer(struct hrtimer *t)
 	if (!dac->running)
 		return HRTIMER_NORESTART;
 
-	hrtimer_forward_now(t, dac->period_ktime);
+	{
+		/* Preserve the exact sample cadence: if a callback was a little
+		 * late, schedule from the previous expiry so the next interrupt
+		 * catches up immediately instead of silently dropping time.  Cap
+		 * catch-up at 8 periods to avoid an interrupt storm after a long
+		 * stall. */
+		ktime_t exp = hrtimer_get_expires(t);
+		ktime_t now = ktime_get();
+		s64 period_ns = ktime_to_ns(dac->period_ktime);
+		s64 late_ns = ktime_to_ns(ktime_sub(now, exp));
+		if (late_ns > 8 * period_ns)
+			hrtimer_forward_now(t, dac->period_ktime);
+		else
+			hrtimer_forward(t, exp, dac->period_ktime);
+	}
 	return HRTIMER_RESTART;
 }
 

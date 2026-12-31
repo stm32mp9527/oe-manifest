@@ -6,7 +6,6 @@ Before=getty@tty1.service
 
 [Service]
 Type=simple
-TimeoutStopSec=5
 EnvironmentFile=-/etc/v10-panel-flip
 ExecStart=/root/mp13-sdr-once.sh
 ExecStopPost=/usr/bin/v10-dashboard-resume
