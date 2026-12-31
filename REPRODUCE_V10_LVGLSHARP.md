@@ -31,7 +31,7 @@
 运行 skill 里的 `install-layer.sh` 会自动复制到 `<工作区>/layers/meta-mp135`，并生成 `build-container`。
 所以 clone 后还没运行 `install-layer.sh` 之前看不到 V10/GK machine 是正常的；不要在 `layers/meta-st` 里找它们。
 
-> **当前 V10 实板的 SDR/SCOPE 基线（已恢复为 2026-12-22 烧录前状态，2026-12-31 复测通过）**
+> **当前 V10 发布模板/发布包（`20261231-183302`）的 SDR/SCOPE 基线（SDR 短波 5–15 MHz 版 + SCOPE 2026-12-22 基线；2026-12-31 更新）**
 >
 > 当前 5 寸小屏 V10 是 **ADC5 单端改造板**：`PB1 = ADC1_INP5`（SDR，channel 5）、
 > `PF12 = ADC1_INP6`（SCOPE，channel 6）；PB0/PB1 与 ETH1 共用，因此 DTB 禁用
@@ -40,11 +40,15 @@
 > `shuhe,scope-channel = <6>`，`adc1_in0_pins_a` 同时把 PB1/PF12 配成 ANALOG，
 > 热保护 90/105 °C，5 寸默认方向 `v10,ltdc-rotation=<0x01>`、`v10,panel-invert-y=<0>`；
 > `/usr/share/v10-panel/panel-5.dtb` 哈希 `1d93a8c7…`、`panel-7.dtb` 哈希 `a820df60…`。
-> SDR 使用 2026-12-22 深度优化源码（3.947 MS/s、2 阶 CIC R=16 + FIR、16 kHz 音频、
-> 4 阶 CIC R=6 + 16K FFT 搜索等），`snd-pwm-dac` 同时支持 16k/48k Hz，`adc_capture`
-> 直接写 FIFO 并支持 SIGTERM 优雅退出；`gk-sdr-radio` 由 recipe 以
-> `-DNO_ADC_ENTER -fno-tree-vectorize` 构建。**不要**把上述 DTB 改回标准板的
-> `channels=<6>` 或删除 `scope-channel`，否则 SDR/SCOPE 会再次回归。
+> **SDR 使用 2026-12-24 短波版源码（SW 5–15 MHz，5 kHz 栅格；5 MS/s ADC 在 4 个
+> 2.5 MHz Nyquist 区折叠到 0–2.5 MHz 基带；2 阶 CIC R=20 + 64 抽头 FIR ÷5 + 81 抽头
+> 信道 FIR；48 kHz 立体声音频；32768 点搜索 FFT 按短波米波段扫描；UI 显示
+> `V10 SDR / SW 5-15 MHz`）**，源码已去掉第三方机型名 `2000OK`；`gk-sdr-radio` 由
+> recipe 以 `-DNO_ADC_ENTER -fno-tree-vectorize` 构建。`SCOPE` 仍为 PF12/ch6 2026-12-22
+> 基线（3 点中值/64 点平滑/AC 去斜率/2px/30000 点/线性触发）；`snd-pwm-dac` 同时支持
+> 16k/48k Hz，`adc_capture` 直接写 FIFO、支持 SIGTERM 优雅退出。**不要**把上述 DTB
+> 改回标准板的 `channels=<6>` 或删除 `scope-channel`，也不要改回 0.1–1.7 MHz 中波 SDR，
+> 否则 SDR/SCOPE 会再次回归。
 
 ## 2. 硬性规则（必须遵守）
 
@@ -58,10 +62,15 @@
    - `v10-demo-assets` recipe 编译安装 `/usr/bin/v10-early-init`、`/usr/bin/v10-dashboard-{stop,resume,run}`、面板/仪表盘运行时和 `/etc/v10-panel-flip`；
    - V10 的 `mp13xsip-v10-adc` DTS 默认背光为 0（避免上电闪屏），由 `v10-early-init` 在 fb0 就绪后写 `brightness=2`；
    - 默认只由 early-init supervisor 拉起仪表盘，`mp13-dashboard.service` 和 `lvglsharp-demo.service` 都不 enabled，避免两个图形程序同时开机启动。
-   - 04 SCOPE / 05 SDR 基线固定为 2026-12-22 版本：`kernel.dts` 必须保留 ADC5 单端配置
-     （`shuhe,channels = <5>`、`shuhe,scope-channel = <6>`、PB1/PF12 ANALOG、`&ethernet1` disabled、
-     thermal 90/105 °C）；`panel-5.dtb` / `panel-7.dtb` 必须为 `1d93a8c7…` / `a820df60…`；
-     `gk-sdr-radio` 必须由 12-22 源码构成（`check-image.sh` 会检查 bootfs DTB 属性与面板哈希）。
+   - 04 SCOPE / 05 SDR 基线固定为：SCOPE 用 2026-12-22 PF12/ch6 基线；SDR 用 2026-12-24
+     短波 5–15 MHz 版（`V10 SDR / SW 5-15 MHz`，无第三方品牌 `2000OK`）。`kernel.dts` 必须保留
+     ADC5 单端配置（`shuhe,channels = <5>`、`shuhe,scope-channel = <6>`、PB1/PF12 ANALOG、
+     `&ethernet1` disabled、thermal 90/105 °C）；`panel-5.dtb` / `panel-7.dtb` 必须为
+     `1d93a8c7…` / `a820df60…`；`gk-sdr-radio` 必须由短波源码构成（`check-image.sh` 会检查
+     bootfs DTB 属性、面板哈希以及 SDR 二进制中的 `SW 5-15 MHz` / 无 `2000OK`）。
+   - 字体/素材/第三方许可必须保留：`/opt/lvglsharp-demo/THIRD-PARTY-NOTICES.md` 与
+     `/opt/lvglsharp-demo/licenses/`（Noto OFL、SixLabors 许可与 Apache-2.0、LVGLSharp/LVGL MIT、
+     .NET MIT/第三方声明、font8x8 公有领域）；`check-image.sh` 会检查这些文件存在。
    若你是在已有旧工作区更新模板，先执行 `FORCE_BOARD_LAYER=1 FORCE_LAYER=1 ./install-layer.sh` 刷新 `layers/meta-mp135` 与 `layers/meta-lvglsharp` 再构建。
 4. 每一步失败都要停下来查原因并修复，不要伪造成功；最终报告必须包含实际命令输出摘要。
 5. 直接 `git clone oe-manifest` 只得到 manifest 和 `agents/`，**不是完整 Yocto 工作区**；必须按第 4 节 `repo init` + `repo sync` 拉齐 `layers/openembedded-core` 等层。
@@ -236,7 +245,7 @@ echo "RELEASE_DIR=$RELEASE_DIR"
   - 02 TERMINAL：`/usr/bin/mp13-term`、`/root/mp13-terminal.sh`、`mp13-terminal.service`；
   - 03 VIDEO：`/usr/bin/mp13-video`、`/root/mp13-video-play.sh`、`/root/video.rgb565`、`/root/video.wav`（构建时生成的 3s 800×480 RGB565 几何动画 + WAV，合法可分发）；
   - 04 SCOPE：`/root/mp135_pf12_wave_smp.ko`、`mp135-pf12-adc.service`（读取 DTB `shuhe,scope-channel=<6>`，固定 PF12/ch6；2026-12-22 示波器基线：3 点中值/64 点平滑、AC 去斜率、2px 线宽、30000 点采集与线性触发）；
-  - 05 SDR：`/root/adc/mp135_adc_stream_5ms.ko`、`/root/adc/adc_capture`、`/usr/bin/gk-sdr-radio`、`/root/mp13-sdr-once.sh`（PB1/ch5，2026-12-22 深度优化版：ADC 3.947 MS/s SMP=1、2 阶 CIC R=16 + 64 抽头 FIR + 81 抽头信道 FIR、16 kHz 立体声音频、256 点谱减、0.5 s ALSA 缓冲/1 MB 管道/4 s 环形缓冲、4 阶 CIC R=6 + 16K FFT 搜索；`gk-sdr-radio` 以 `-DNO_ADC_ENTER -fno-tree-vectorize` 构建，模块切换由 service 脚本独占）；`snd-pwm-dac` 同时支持 16k/48k Hz，`adc_capture` 直接写 FIFO 并支持 SIGTERM 优雅退出；
+  - 05 SDR：`/root/adc/mp135_adc_stream_5ms.ko`、`/root/adc/adc_capture`、`/usr/bin/gk-sdr-radio`、`/root/mp13-sdr-once.sh`（PB1/ch5，**短波 5–15 MHz**：5 kHz 栅格、4 个 2.5 MHz Nyquist 区折叠到 0–2.5 MHz 基带、2 阶 CIC R=20 + 64 抽头 FIR ÷5 + 81 抽头信道 FIR、48 kHz 立体声音频、32768 点搜索 FFT 按短波米波段扫描；UI 显示 `V10 SDR / SW 5-15 MHz`，已移除 `2000OK` 字样；`gk-sdr-radio` 以 `-DNO_ADC_ENTER -fno-tree-vectorize` 构建，模块切换由 service 脚本独占）；`snd-pwm-dac` 同时支持 16k/48k Hz，`adc_capture` 直接写 FIFO 并支持 SIGTERM 优雅退出；
   - 06 LVGLSharp：`/opt/lvglsharp-demo/lvglsharp-demo`、`/opt/lvglsharp-demo/assets/fonts/NotoSansSC-Regular.otf`、`/usr/lib/systemd/system/lvglsharp-demo.service`。
 - 驱动模块由 `mp135-v10-demo.bb` 针对本次构建内核编译（vermagic 必须与 rootfs `/lib/modules/<ver>` 匹配）。
 - 启动镜像/FIP 回归：V10 的 OP-TEE 必须保持默认日志/配置（GK 的 `CFG_TEE_CORE_LOG_LEVEL=0 CFG_STM32MP_PROVISIONING=n` 不能套到 V10，否则 BL32 会在 `Booting BL32` 后死住并触发 0x74 复位循环）；`check-image.sh` 会检查 FIP 中保留默认 OP-TEE 配置字符串。
@@ -244,7 +253,7 @@ echo "RELEASE_DIR=$RELEASE_DIR"
 - 服务默认状态：`lvglsharp-demo.service` 为 `disabled`；`mp13-dashboard.service` 不进入 `basic.target.wants`（避免和 early-init supervisor 的 dashboard 双开）；`time-sync.timer` 可 enabled；仪表盘由 `/usr/bin/v10-early-init` fork 的 supervisor 拉起。
 - 背光：V10 内核 DTS（`mp13xsip-v10-adc/kernel.dts`）`default-brightness-level = <0>` 是故意的，`v10-early-init` 等 fb0 就绪后写 `/sys/class/backlight/panel-backlight/brightness=2`；如果 rootfs 缺 `v10-demo-assets`/init 不是 `v10-early-init`，屏幕会黑。
 - 屏幕方向（当前板子是 **5 寸小屏**）：模板 `kernel.dts` 的 `/chosen` 默认已是 5" profile：`v10,ltdc-rotation = <0x01>`、`v10,panel-invert-y = <0>`（LTDC 硬件 `ROTATE_0`，无上下/左右翻转）；`check-image.sh` 会检查 bootfs 默认 DTB 为 `0x01`。若换 7" 大屏：板上执行 `lcd-sync 7` 后 `reboot`（或 `LCD_SIZE=7`）；切回 5" 用 `lcd-sync 5` 后 `reboot`。`lcd-sync` 会从 `/extlinux/extlinux.conf` 的 `FDT` 自动定位当前 bootfs DTB（支持 `stm32mp135f-mp13xsip-v10-adc.dtb` 与旧 `-dmaprio.dtb`）；屏幕上下颠倒/镜像时先确认 `/sys/firmware/devicetree/base/chosen/v10,ltdc-rotation` 是否为对应屏幕的 `0x01`（5"）或 `0x21`（7"）。
-- SDR/SCOPE 基线（本次已恢复）：`check-image.sh` 检查 bootfs DTB 同时存在 `shuhe,channels = <0x05>` 与 `shuhe,scope-channel = <0x06>`，并检查 rootfs 的 `panel-5.dtb`/`panel-7.dtb` 哈希分别匹配 `1d93a8c7…`/`a820df60…`；旧标准板 DTB（`channels=<6>`、无 `scope-channel`）或旧版 SDR/模块会被判 FAIL。
+- SDR/SCOPE 基线（本次已恢复）：`check-image.sh` 检查 bootfs DTB 同时存在 `shuhe,channels = <0x05>` 与 `shuhe,scope-channel = <0x06>`，检查 rootfs 的 `panel-5.dtb`/`panel-7.dtb` 哈希分别匹配 `1d93a8c7…`/`a820df60…`，并检查 SDR 二进制含 `SW 5-15 MHz` 且不含旧中波 UI/`2000OK`；旧标准板 DTB（`channels=<6>`、无 `scope-channel`）或旧中波 SDR/模块会被判 FAIL。
 - 板上核对 SDR/SCOPE（串口 root shell 或 SSH；`od -x` 输出 `0500`/`0600` 表示 little-endian 的 5/6）：
 ```bash
 # bootfs DTB 属性（应分别为 0500、0600）
@@ -252,7 +261,7 @@ cat /sys/firmware/devicetree/base/soc/bus@5c007000/adc-stream@48003000/shuhe,cha
 cat /sys/firmware/devicetree/base/soc/bus@5c007000/adc-stream@48003000/shuhe,scope-channel | od -x
 # 启动 SDR（service 为 Type=simple，用 --no-block 避免阻塞）
 systemctl start --no-block mp13-sdr-once.service; sleep 12
-tail -n 25 /root/sdr-trace.log   # 期望 adc ~3.95 MS/s、audio ~16000 fps、drops 0
+tail -n 25 /root/sdr-trace.log   # 短波版：adc ~5.0 MS/s、audio ~48000 fps、drops 0
 dmesg | grep -E 'mp135-adc-stream|mp135_pf12_wave|PWM DAC'
 # 退出：点 SDR 的 EXIT/ESC，或等价地终止 gk-sdr-radio；应恢复 PF12/ch6 与仪表盘
 kill -TERM "$(pidof gk-sdr-radio)"; sleep 6
@@ -275,8 +284,38 @@ ssh "$BOARD_HOST" 'cat /proc/cmdline; echo; cat /sys/class/backlight/panel-backl
 - `develop`：日常开发/修复；验证通过后再合入 `release`。
 - `release`：正式演示/交付；其 `default.xml` 与 `release.xml` 把全部子仓库（`meta-st-openstlinux`、`meta-st-stm32mp`、`openembedded-core`、`meta-openembedded`、`bitbake`、`meta-st-*`）固定到具体 commit（不再跟随分支浮动），`oe-manifest` 自身由 release commit/tag 固定。
 - `shuhe-dev` 保留与 `develop` 同步，兼容旧文档/旧命令。
-- 当前正式版本记录见仓库根 `RELEASE_V10.md`：`v10-demo-release-20261231`（离线构建/检查通过，V10 5 寸小屏实板已验证启动、仪表盘、六个演示功能与 LVGLSharp 鼠标交互/退出返回；2026-12-31 已把 SDR/SCOPE 恢复为 2026-12-22 烧录前基线并复测 SDR 3.95 MS/s/16k 音频、SCOPE PF12/ch6 30000 点采集、退出恢复仪表盘；旧 `20261230-rc1` 已废弃）。归档包含 `mp13xsip-v10-lvglsharp-release-20261231-174803.tar.gz`、包内 `SHA256SUMS`、构建/检查日志与 `ARTIFACTS.sha256`。
+- 当前正式版本记录见仓库根 `RELEASE_V10.md`：`v10-demo-release-20261231`（当前正式包 `20261231-183302`：离线完整构建/检查通过；V10 5 寸小屏实板已验证启动、仪表盘、六个演示功能与 LVGLSharp 鼠标交互/退出返回；2026-12-31 已恢复 ADC5 DTB/SCOPE、把 SDR 切回短波 5–15 MHz 版并加入完整字体/第三方许可文件；旧 `20261230-rc1`、`20261231-163943`、`20261231-174803` 已由新包取代）。归档包含 `mp13xsip-v10-lvglsharp-release-20261231-183302.tar.gz`、包内 `SHA256SUMS`、构建/检查日志与 `ARTIFACTS-183302.sha256`。
 - 每个通过验收的正式 release 在 GitHub 打独立版本标签（如 `v10-demo-release-YYYYMMDD`），并保留锁定清单、完整烧录包、SHA256、构建日志、串口/上板测试日志和已知限制；保留上一稳定版便于回退。
+
+### 4.3 字体、素材和第三方许可合规（领导要求“不能有任何侵权”）
+
+已对模板和最终 rootfs 做审计，许可文本随镜像安装到
+`/opt/lvglsharp-demo/licenses/`，总说明见 `/opt/lvglsharp-demo/THIRD-PARTY-NOTICES.md`
+和仓库根 `THIRD-PARTY-NOTICES.md`：
+
+- **Noto Sans SC Regular**（UI 字体，含 `fonts-src` 原字体与子集 OTF）：© 2014-2020 Adobe；
+  **SIL OFL 1.1**，已安装完整 `NotoSansSC-OFL.txt`（含版权、Noto 商标说明、完整 OFL 正文）；
+  Noto 是 Google 商标，仅用于标识字体本身。
+- **SixLabors.Fonts / ImageSharp / ImageSharp.Drawing**（LVGLSharp 的传递依赖，app 无直接
+  PackageReference）：© Six Labors；**Six Labors Split License 1.0** 第 2 节对 Transitive
+  Package Dependency 授予 **Apache License 2.0** 选项；已同时安装 `SixLabors-LICENSE.txt`
+  和 `Apache-2.0.txt`。**若以后在 csproj 直接引用 SixLabors 包，必须先按该许可重新评估/购买商业许可**。
+- **LVGLSharp 9.5.1**（© IoTSharp contributors，**MIT**；`LVGLSharp-MIT.txt`）与 **LVGL**
+  （© LVGL Kft，**MIT**；`LVGL-MIT.txt`）。
+- **.NET 10 runtime/host/aspnetcore**（© Microsoft，**MIT**）：安装 `dotnet-LICENSE.txt` 与
+  Microsoft 原始 `dotnet-THIRD-PARTY-NOTICES.txt`。
+- **font8x8_basic.h**：Daniel Hepper / Marcel Sondaar / IBM VGA，**Public Domain**（源码头保留；
+  `font8x8-PUBLIC-DOMAIN.txt`）。
+- **演示音频/视频**：`demo_chime.wav`、`video.wav`、`video.rgb565` 均由
+  `gen_demo_media.py` 在构建时合成；最终 rootfs **没有** `juebieshu.wav`、`duanfa.mp3`、
+  旧外部视频或 `2000OK` 等第三方品牌字样（`check-image.sh` 自动检查）。
+- 仪表盘/SDR/SCOPE/终端/视频播放器及“数核智能”启动 logo 为项目自有 C 源码/位图
+  （`logo_bits.h` 生成）；带 `SPDX-License-Identifier: GPL-2.0` 的项目 C 源码/内核模块
+  （含 `gk_sdr_radio.c`）按 **GPL-2.0** 发布，已安装完整 `GPL-2.0.txt`，对应源码位于
+  本 manifest 仓库 `agents/skills_app/shuhe-ostl-lvglsharp/templates/`。
+- 发布时请保留 `/opt/lvglsharp-demo/licenses/`（共 9 个许可文本：Noto OFL、SixLabors 许可、
+  Apache-2.0、LVGLSharp MIT、LVGL MIT、.NET MIT/第三方声明、font8x8 公有领域、GPL-2.0）、
+  `/opt/lvglsharp-demo/THIRD-PARTY-NOTICES.md` 和仓库根 `THIRD-PARTY-NOTICES.md`，不要删除或改名。
 
 ## 5. 阶段 B：部署到 V10 板（仅在本机能 ssh 到板子时执行）
 
@@ -338,7 +377,7 @@ BOARD_HOST="$BOARD_HOST" "$SCRIPTS/capture.sh" ./fb.png
 - [ ] `bitbake lvglsharp-demo` 成功，产出 `lvglsharp-demo_1.0-r0.*_armhf.deb`（约 26MB）；
 - [ ] 若构建完整镜像：`bitbake shuhe-test-image-core` 成功且产物时间戳为本次构建；`UBOOT_EXTLINUX_KERNEL_ARGS` 对 V10 含 `init=/usr/bin/v10-early-init`；rootfs 含 `v10-demo-assets`/`lcd-fix`/`lvglsharp-demo`；
 - [ ] 若板子可达（烧新完整镜像后）：`/proc/cmdline` 含 `init=/usr/bin/v10-early-init`；`/sys/class/backlight/panel-backlight/brightness` > 0；默认进入带 `06 LVGLSharp` 的仪表盘；点击 06 后应用 active、进程存在、`/dev/fb0` 非空；点“退出”回仪表盘；
-- [ ] 若板子可达且为 ADC5 单端改造 V10：DTB `shuhe,channels=<5>`、`shuhe,scope-channel=<6>`；SDR 启动后 `sdr-trace.log` 显示 adc ≈3.95 MS/s、audio ≈16000 fps、drops 0；退出后恢复 PF12/ch6 与仪表盘；SCOPE 显示 PF12/ch6 实时波形（dmesg `30000 samples`）；
+- [ ] 若板子可达且为 ADC5 单端改造 V10：DTB `shuhe,channels=<5>`、`shuhe,scope-channel=<6>`；SDR 为短波版（UI `V10 SDR / SW 5-15 MHz`，`sdr-trace.log` 显示 adc ≈5.0 MS/s、audio ≈48000 fps、drops 0）；退出后恢复 PF12/ch6 与仪表盘；SCOPE 显示 PF12/ch6 实时波形（dmesg `30000 samples`）；
 - [ ] 若只部署 .deb 到已有 rootfs：`dpkg -l lvglsharp-demo` 为 `ii`，默认 `is-enabled` = disabled，`verify.sh --reboot` 通过（通过 06 入口逻辑启动应用，进程存在，`/dev/fb0` 非空）；
 - [ ] `capture.sh` 生成的 PNG 是 800×480 的 LVGLSharp 界面图（不是白屏/旧看板/黑屏）。
 
@@ -367,8 +406,10 @@ BOARD_HOST="$BOARD_HOST" "$SCRIPTS/capture.sh" ./fb.png
 | 屏幕上下颠倒/左右镜像（5" 小屏） | 默认 DTB 必须为 5" profile：`v10,ltdc-rotation = <0x01>`、`v10,panel-invert-y = <0>`。旧 DTB/7" profile 是 `0x21`/invert-y=1；运行 `lcd-sync 5` 后 `reboot`，并确认 `dmesg | grep "panel hardware rotation"` 显示 `0x1`；不要在模板外手改 DTB |
 | 音乐/视频无声、ADC 模块加载报 `module has no symbols (stripped?)` | 模块必须由 `mp135-v10-demo.bb` 安装且 `INHIBIT_PACKAGE_STRIP=1`（模块在 `/root` 不在 `/lib/modules`，被 strip 会丢 `.symtab`）；重编完整镜像并用 `check-image.sh` 确认模块有 `.symtab` |
 | 01 MUSIC/03 VIDEO 没声音或没画面 | 确认 `alsa-utils`、`v10-demo-assets`（生成的 `/root/demo_chime.wav`、`/root/video.rgb565`、`/root/video.wav`、脚本）在 rootfs；`mp13-video-play.sh` 调用 `/usr/bin/mp13-video`；运行 `check-image.sh` 看缺哪项 |
-| 04 SCOPE/05 SDR 打不开或与烧录前不一致 | 确认 `mp135-v10-demo` 包在镜像里且有 `/root/mp135_pf12_wave_smp.ko`、`/root/adc/mp135_adc_stream_5ms.ko`、`/root/adc/adc_capture`；模块必须与本次内核同一次构建以匹配 vermagic。再核对 DTB：`shuhe,channels=<5>`、`shuhe,scope-channel=<6>`、PB1/PF12 ANALOG，rootfs `panel-5/7.dtb` 哈希 `1d93a8c7…`/`a820df60…`（`check-image.sh` 会自动检查）。`gk-sdr-radio` 必须是 12-22 深度优化源码以 `-DNO_ADC_ENTER -fno-tree-vectorize` 构建；`snd-pwm-dac` 必须支持 16000/48000 Hz。若是旧工作区，先 `FORCE_BOARD_LAYER=1 ./install-layer.sh` 后重编镜像 |
-| SDR 音频无声/变调或采样率只有 ~2.7 MS/s | 检查 `/root/snd-pwm-dac.ko` 是否为支持 16 kHz 的 2026-12-22 源码构建（模板已恢复 `SNDRV_PCM_RATE_16000 | 48000`）；`/root/adc/adc_capture` 是否为直接写 FIFO+信号处理版本；`/usr/bin/gk-sdr-radio` 是否由 12-22 源构建（trace 应出现 `adc 3.95 MS/s`、`audio ~16000 fps`）。不要手工在板上替换旧模块 |
+| 04 SCOPE/05 SDR 打不开或与烧录前不一致 | 确认 `mp135-v10-demo` 包在镜像里且有 `/root/mp135_pf12_wave_smp.ko`、`/root/adc/mp135_adc_stream_5ms.ko`、`/root/adc/adc_capture`；模块必须与本次内核同一次构建以匹配 vermagic。再核对 DTB：`shuhe,channels=<5>`、`shuhe,scope-channel=<6>`、PB1/PF12 ANALOG，rootfs `panel-5/7.dtb` 哈希 `1d93a8c7…`/`a820df60…`（`check-image.sh` 会自动检查）。`gk-sdr-radio` 必须是短波 5–15 MHz 版（字符串含 `V10 SDR / SW 5-15 MHz`、不含 `2000OK` 和 `SPECTRUM  0.1 - 1.7 MHz`），以 `-DNO_ADC_ENTER -fno-tree-vectorize` 构建；`snd-pwm-dac` 必须支持 16000/48000 Hz。若是旧工作区，先 `FORCE_BOARD_LAYER=1 ./install-layer.sh` 后重编镜像 |
+| SDR 界面还是 0.1–1.7 MHz 中波 / 搜台像旧版 | 模板 `gk_sdr_radio.c` 被旧包覆盖了；重新 `FORCE_BOARD_LAYER=1 FORCE_LAYER=1 ./install-layer.sh` 后重编，新镜像应为 `V10 SDR / SW 5-15 MHz`（短波 5–15 MHz，5 kHz 栅格）；`check-image.sh` 会对旧中波 SDR 报 FAIL |
+| SDR 音频无声/变调 | 检查 `/root/snd-pwm-dac.ko` 是否为支持 16000+48000 Hz 的源码构建（模板含 `SNDRV_PCM_RATE_16000 | 48000`）；`/root/adc/adc_capture` 是否为直接写 FIFO+信号处理版本；短波 SDR 音频为 48 kHz，trace 应显示 `audio ~48000 fps`。不要手工在板上替换旧模块 |
+| 字体/素材侵权或缺少许可声明 | 确认 rootfs 含 `/opt/lvglsharp-demo/THIRD-PARTY-NOTICES.md` 与 `/opt/lvglsharp-demo/licenses/` 下 9 个许可文件（`check-image.sh` 会逐项检查）；Noto 字体必须保留 OFL 1.1 与版权声明；SixLabors 为传递依赖时必须保留 Split License + Apache-2.0；项目 GPL-2.0 源码/模块保留 `GPL-2.0.txt`；不要重新加入 `juebieshu.wav`/`duanfa.mp3`/第三方影视或 `2000OK` 品牌字样 |
 | SCOPE 通道不对/不刷新 | 确认 bootfs DTB 的 `shuhe,scope-channel = <6>` 且 `adc1_in0_pins_a` 同时包含 PF12/PB1 ANALOG；`dmesg` 应显示 `mp135_pf12_wave ... ch6 diff=0x0`；若 bootfs DTB 还是标准板 `channels=<6>` 版本，执行 `lcd-sync 5` 或烧入新镜像后 `reboot` |
 | CubeProgrammer 在 0x01/0x03 之间循环 | 确认 release 目录/TSV 来自本次新镜像，0x01 TF-A 与 0x03 FIP 是 `*-optee-programmer-usb.*`；OP-TEE 不能带 GK 的 `CFG_TEE_CORE_LOG_LEVEL=0 CFG_STM32MP_PROVISIONING=n`（会让 BL32 在编程模式也卡住）。刷新模板重编并用 `check-image.sh` 确认 FIP 保留默认 OP-TEE 配置 |
 | 正常启动反复 `Reset reason (0x74)` / 停在 `BL2: Booting BL32` | V10 OP-TEE pager 被误编成 GK 的无日志/无 provisioning 版本；恢复默认配置（`optee-os-stm32mp_%.bbappend` 已按 `GK_MP135_FASTBOOT` 隔离），并把 FIP-A/B 都写入本次构建的新 FIP |

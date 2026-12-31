@@ -8,6 +8,7 @@ SRC_URI = " \
     file://app \
     file://nuget \
     file://lvgl-native \
+    file://licenses \
     file://publish-dotnet.sh \
     file://lvglsharp-demo.service \
 "
@@ -44,6 +45,12 @@ do_install() {
     # so LVGLSharp.Runtime.Linux.FrameBufferView has enough heap for fbdev.
     install -m 0755 ${WORKDIR}/lvgl-native/liblvgl.so ${D}/opt/lvglsharp-demo/liblvgl.so
     chmod 0755 ${D}/opt/lvglsharp-demo/lvglsharp-demo
+    # Third-party license texts / notices (Noto OFL, SixLabors, LVGLSharp/LVGL,
+    # .NET runtime). Installed beside the app so every binary distribution ships
+    # the required copyright and license notices.
+    install -d ${D}/opt/lvglsharp-demo/licenses
+    install -m 0644 ${WORKDIR}/licenses/*.txt ${D}/opt/lvglsharp-demo/licenses/
+    install -m 0644 ${WORKDIR}/licenses/THIRD-PARTY-NOTICES.md ${D}/opt/lvglsharp-demo/THIRD-PARTY-NOTICES.md
     install -d ${D}${systemd_system_unitdir}
     install -m 0644 ${WORKDIR}/lvglsharp-demo.service ${D}${systemd_system_unitdir}/
 }

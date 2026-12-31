@@ -1,0 +1,7 @@
+font8x8_basic.h
+Author: Daniel Hepper <daniel@hepper.net>
+License: Public Domain
+
+Based on font8x8.h by Marcel Sondaar / International Business Machines
+(public domain VGA fonts). The original copyright/license header is retained
+verbatim in the source header file.

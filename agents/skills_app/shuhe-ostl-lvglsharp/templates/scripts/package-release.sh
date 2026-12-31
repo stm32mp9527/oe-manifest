@@ -77,11 +77,13 @@ and \`lvglsharp-demo.service\` are NOT enabled at boot; the dashboard
 returns to the dashboard.
 
 Demos included: 01 MUSIC (PWM DAC + demo_chime.wav), 02 TERMINAL, 03 VIDEO
-(generated video.rgb565 + video.wav), 04 SCOPE (PF12 ADC module), 05 SDR
-(5MS module + adc_capture), 06 LVGLSharp .NET 10.
+(generated video.rgb565 + video.wav), 04 SCOPE (PF12 ADC module, 2026-12-22
+baseline), 05 SDR (shortwave 5-15 MHz, 5 MS/s + adc_capture), 06 LVGLSharp .NET 10.
 
 Demo media are generated at build time and are legally redistributable
 (sine-chime WAV + geometric RGB565 clip); no third-party music/video is included.
+Third-party font/runtime/library license texts and notices are installed in
+/opt/lvglsharp-demo/licenses/ and /opt/lvglsharp-demo/THIRD-PARTY-NOTICES.md.
 RELEOF
 
 ( cd "$REL_DIR" && find . -type f ! -name SHA256SUMS -printf '%P\n' | sort | xargs sha256sum > SHA256SUMS )

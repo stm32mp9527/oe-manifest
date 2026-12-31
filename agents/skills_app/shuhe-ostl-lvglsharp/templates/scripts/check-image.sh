@@ -52,6 +52,16 @@ for p in \
   /usr/bin/mp13-term /usr/bin/mp13-logo /usr/bin/mp13-video /usr/bin/gk-sdr-radio \
   /usr/bin/lcd-sync /usr/bin/aplay \
   /opt/lvglsharp-demo/lvglsharp-demo /opt/lvglsharp-demo/assets/fonts/NotoSansSC-Regular.otf \
+  /opt/lvglsharp-demo/THIRD-PARTY-NOTICES.md \
+  /opt/lvglsharp-demo/licenses/LVGLSharp-MIT.txt \
+  /opt/lvglsharp-demo/licenses/LVGL-MIT.txt \
+  /opt/lvglsharp-demo/licenses/NotoSansSC-OFL.txt \
+  /opt/lvglsharp-demo/licenses/SixLabors-LICENSE.txt \
+  /opt/lvglsharp-demo/licenses/Apache-2.0.txt \
+  /opt/lvglsharp-demo/licenses/dotnet-LICENSE.txt \
+  /opt/lvglsharp-demo/licenses/dotnet-THIRD-PARTY-NOTICES.txt \
+  /opt/lvglsharp-demo/licenses/font8x8-PUBLIC-DOMAIN.txt \
+  /opt/lvglsharp-demo/licenses/GPL-2.0.txt \
   /root/mp13-terminal.sh /root/mp13-sdr-once.sh /root/adc/use-5ms.sh \
   /root/pwm-dac-load.sh /root/pwm_wav_loop.sh /root/pwm_wav_loop_stop.sh \
   /root/pwm_mp3_loop.sh /root/pwm_mp3_loop_stop.sh /root/mp13-video-play.sh \
@@ -63,7 +73,7 @@ for p in \
   /usr/lib/systemd/system/lvglsharp-demo.service; do
   root_must_have "$p"
 done
-for p in /root/juebieshu.wav /root/dotnet-demo /root/dotnet-demo-play.sh; do
+for p in /root/juebieshu.wav /root/duanfa.mp3 /root/dotnet-demo /root/dotnet-demo-play.sh; do
   root_must_not_have "$p"
 done
 
@@ -142,6 +152,25 @@ echo "== dashboard / OP-TEE regression checks"
 debugfs -R "dump /usr/bin/mp13-dashboard $TMP/dash" "$ROOTFS" >/dev/null 2>&1 || fail "cannot dump mp13-dashboard"
 strings "$TMP/dash" 2>/dev/null | grep -q '06  LVGLSharp' && pass "dashboard has 06 LVGLSharp entry" || fail "dashboard missing 06 LVGLSharp entry"
 strings "$TMP/dash" 2>/dev/null | grep -q 'juebieshu' && fail "dashboard still references old juebieshu.wav" || pass "dashboard uses redistributable demo audio"
+# SDR/SCOPE baseline: shortwave 5-15 MHz (2026-12-24 shortwave version), not the
+# older 0.1-1.7 MHz medium-wave build. No third-party receiver brand in UI.
+debugfs -R "dump /usr/bin/gk-sdr-radio $TMP/sdr" "$ROOTFS" >/dev/null 2>&1 || fail "cannot dump gk-sdr-radio"
+if strings "$TMP/sdr" 2>/dev/null | grep -q 'SW 5-15 MHz'; then
+  pass "SDR is shortwave 5-15 MHz baseline"
+else
+  fail "SDR is not the shortwave 5-15 MHz baseline"
+fi
+if strings "$TMP/sdr" 2>/dev/null | grep -qE '2000OK|SPECTRUM  0\.1 - 1\.7 MHz'; then
+  fail "SDR still contains old medium-wave UI or third-party brand string"
+else
+  pass "SDR UI is brand-neutral shortwave"
+fi
+# Licensing/notice audit: Noto font OFL, SixLabors (transitive Apache-2.0),
+# LVGLSharp/LVGL MIT, .NET MIT/third-party notices, public-domain font8x8,
+# project GPL-2.0 sources.
+for _l in NotoSansSC-OFL.txt SixLabors-LICENSE.txt Apache-2.0.txt LVGLSharp-MIT.txt LVGL-MIT.txt dotnet-LICENSE.txt dotnet-THIRD-PARTY-NOTICES.txt font8x8-PUBLIC-DOMAIN.txt GPL-2.0.txt; do
+  if root_stat "/opt/lvglsharp-demo/licenses/$_l"; then pass "license notice present: $_l"; else fail "missing license notice: $_l"; fi
+done
 for fip in "$PKG_ROOT"/fip/*.bin; do
   [ -e "$fip" ] || continue
   strings "$fip" > "$TMP/fip_strings.txt" 2>/dev/null || true
