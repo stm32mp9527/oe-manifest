@@ -246,7 +246,7 @@ echo "RELEASE_DIR=$RELEASE_DIR"
   - 03 VIDEO：`/usr/bin/mp13-video`、`/root/mp13-video-play.sh`、`/root/video.rgb565`、`/root/video.wav`（构建时生成的 3s 800×480 RGB565 几何动画 + WAV，合法可分发）；
   - 04 SCOPE：`/root/mp135_pf12_wave_smp.ko`、`mp135-pf12-adc.service`（读取 DTB `shuhe,scope-channel=<6>`，固定 PF12/ch6；2026-12-22 示波器基线：3 点中值/64 点平滑、AC 去斜率、2px 线宽、30000 点采集与线性触发）；
   - 05 SDR：`/root/adc/mp135_adc_stream_5ms.ko`、`/root/adc/adc_capture`、`/usr/bin/gk-sdr-radio`、`/root/mp13-sdr-once.sh`（PB1/ch5，**短波 5–15 MHz**：5 kHz 栅格、4 个 2.5 MHz Nyquist 区折叠到 0–2.5 MHz 基带、2 阶 CIC R=20 + 64 抽头 FIR ÷5 + 81 抽头信道 FIR、48 kHz 立体声音频、32768 点搜索 FFT 按短波米波段扫描；UI 显示 `V10 SDR / SW 5-15 MHz`，已移除 `2000OK` 字样；`gk-sdr-radio` 以 `-DNO_ADC_ENTER -fno-tree-vectorize` 构建，模块切换由 service 脚本独占）；`snd-pwm-dac` 同时支持 16k/48k Hz，`adc_capture` 直接写 FIFO 并支持 SIGTERM 优雅退出；
-  - 06 LVGLSharp：`/opt/lvglsharp-demo/lvglsharp-demo`、`/opt/lvglsharp-demo/assets/fonts/NotoSansSC-Regular.otf`、`/usr/lib/systemd/system/lvglsharp-demo.service`；应用为 **Starry Night Pilot** 3D 像素·星月夜飞机游戏（Auto Pilot 自动巡航、鼠标控机头/左键长按加速/右键机炮、静置 3 秒自动恢复、48 kHz 程序化 PWM DAC 音频、退出回仪表盘），画面/音乐/音效全部由代码实时生成。
+  - 06 LVGLSharp：`/opt/lvglsharp-demo/lvglsharp-demo`、`/opt/lvglsharp-demo/assets/fonts/NotoSansSC-Regular.otf`、`/usr/lib/systemd/system/lvglsharp-demo.service`。
 - 驱动模块由 `mp135-v10-demo.bb` 针对本次构建内核编译（vermagic 必须与 rootfs `/lib/modules/<ver>` 匹配）。
 - 启动镜像/FIP 回归：V10 的 OP-TEE 必须保持默认日志/配置（GK 的 `CFG_TEE_CORE_LOG_LEVEL=0 CFG_STM32MP_PROVISIONING=n` 不能套到 V10，否则 BL32 会在 `Booting BL32` 后死住并触发 0x74 复位循环）；`check-image.sh` 会检查 FIP 中保留默认 OP-TEE 配置字符串。
 - 烧录包自动生成在 `build-container/tmp-glibc/deploy/release/mp13xsip-v10-lvglsharp-release-*/`，使用其中的 `FlashLayout_emmc_v10-lvglsharp-release.tsv`：0x01/0x03 使用本次生成的 USB programmer TF-A/FIP，0x04/0x05 TF-A、0x08/0x09 FIP-A/B 都来自本次构建（FIP-B 冗余写入同一 FIP），`u-boot-env` 保持 `none`；`check-image.sh` 会逐行校验 TSV 引用的文件存在且非空。
@@ -261,7 +261,8 @@ cat /sys/firmware/devicetree/base/soc/bus@5c007000/adc-stream@48003000/shuhe,cha
 cat /sys/firmware/devicetree/base/soc/bus@5c007000/adc-stream@48003000/shuhe,scope-channel | od -x
 # 启动 SDR（service 为 Type=simple，用 --no-block 避免阻塞）
 systemctl start --no-block mp13-sdr-once.service; sleep 12
-tail -n 25 /root/sdr-trace.log   # 短波版：adc ~5.0 MS/s、audio ~48000 fps、drops 0
+tail -n 25 /root/sdr-trace.log   # 短波版会记录 first data / search tuned RF 5920000 Hz 等搜台日志（RF 应在 5–15 MHz）
+journalctl -b -u mp13-sdr-once --no-pager | tail -n 30   # 应有 adc_capture ... 5.00 MS/s lost=0、audio: ... aplay ... 48k stereo、fb: 800x480 16bpp
 dmesg | grep -E 'mp135-adc-stream|mp135_pf12_wave|PWM DAC'
 # 退出：点 SDR 的 EXIT/ESC，或等价地终止 gk-sdr-radio；应恢复 PF12/ch6 与仪表盘
 kill -TERM "$(pidof gk-sdr-radio)"; sleep 6
@@ -277,14 +278,14 @@ ps w | grep -E 'mp13-dashboard|gk-sdr|adc_capture' | grep -v grep
 ssh "$BOARD_HOST" 'cat /proc/cmdline; echo; cat /sys/class/backlight/panel-backlight/brightness; echo; pidof mp13-dashboard; systemctl is-enabled lvglsharp-demo.service 2>&1; ls /usr/bin/v10-early-init /root/mp135_pf12_wave_smp.ko /root/adc/mp135_adc_stream_5ms.ko /root/adc/adc_capture /root/demo_chime.wav /root/video.rgb565 /root/mp13-video-play.sh'
 # 期望：cmdline 含 init=/usr/bin/v10-early-init；brightness > 0；仅一个 mp13-dashboard；lvglsharp-demo 为 disabled；演示文件齐全
 ```
-屏幕上应先看到数核智能启动画面/仪表盘（带右上角 `06 LVGLSharp`）；逐项点击 01 MUSIC、02 TERMINAL、03 VIDEO、04 SCOPE、05 SDR、06 LVGLSharp，确认都能进入并正常返回主界面（06 进入 Starry Night Pilot：无鼠标操作时为 AUTO PILOT 自动巡航；移动鼠标切 MANUAL FLIGHT 并由光标控制机头，左键长按加速、右键机炮，停止操作 3 秒回 AUTO PILOT；板载音频口有引擎/音乐/机炮声；点右上角“退出”回仪表盘）。若板子不在本机网络，不要伪造上板结果；在报告中写明“已构建新镜像但未烧录”，并列出新镜像/release 目录路径、SHA256 和时间戳。
+屏幕上应先看到数核智能启动画面/仪表盘（带右上角 `06 LVGLSharp`）；逐项点击 01 MUSIC、02 TERMINAL、03 VIDEO、04 SCOPE、05 SDR、06 LVGLSharp，确认都能进入并正常返回主界面（06 退出回仪表盘）。若板子不在本机网络，不要伪造上板结果；在报告中写明“已构建新镜像但未烧录”，并列出新镜像/release 目录路径、SHA256 和时间戳。
 
 ### 4.2 发布分支与版本固定
 
 - `develop`：日常开发/修复；验证通过后再合入 `release`。
 - `release`：正式演示/交付；其 `default.xml` 与 `release.xml` 把全部子仓库（`meta-st-openstlinux`、`meta-st-stm32mp`、`openembedded-core`、`meta-openembedded`、`bitbake`、`meta-st-*`）固定到具体 commit（不再跟随分支浮动），`oe-manifest` 自身由 release commit/tag 固定。
 - `shuhe-dev` 保留与 `develop` 同步，兼容旧文档/旧命令。
-- 当前正式版本记录见仓库根 `RELEASE_V10.md`：`v10-demo-release-20261231`（当前正式包 `20261231-183302`：离线完整构建/检查通过；此前同基线包已在 V10 5 寸小屏实板验证启动、仪表盘、01–03、SCOPE 与 06 LVGLSharp 鼠标交互/退出返回；2026-12-31 已恢复 ADC5 DTB/SCOPE、把 SDR 切回短波 5–15 MHz 版并加入完整字体/第三方许可文件；最终 `183302` 的短波 SDR 上板/退出复测因发布时板子被并行会话占用而待补做，详见 `RELEASE_V10.md`；旧 `20261230-rc1`、`20261231-163943`、`20261231-174803` 已由新包取代）。归档包含 `mp13xsip-v10-lvglsharp-release-20261231-183302.tar.gz`、包内 `SHA256SUMS`、构建/检查日志与 `ARTIFACTS-183302.sha256`。
+- 当前正式版本记录见仓库根 `RELEASE_V10.md`：`v10-demo-release-20261231`（当前正式包 `20261231-183302`：离线完整构建/检查通过；**已在 V10 5 寸小屏实板通过 CubeProgrammer 全量 TSV 烧录（0x01→0x13）并从 eMMC 启动验证**：启动/仪表盘、短波 5–15 MHz SDR 启动与退出恢复 PF12/ch6、SCOPE 30000 点、DTB ch5/ch6、9 个字体/第三方/项目许可文件均通过；此前同基线包也验证 01–03 与 06 LVGLSharp 交互/退出返回；旧 `20261230-rc1`、`20261231-163943`、`20261231-174803` 已由新包取代）。归档包含 `mp13xsip-v10-lvglsharp-release-20261231-183302.tar.gz`、包内 `SHA256SUMS`、构建/检查日志与 `ARTIFACTS-183302.sha256`。
 - 每个通过验收的正式 release 在 GitHub 打独立版本标签（如 `v10-demo-release-YYYYMMDD`），并保留锁定清单、完整烧录包、SHA256、构建日志、串口/上板测试日志和已知限制；保留上一稳定版便于回退。
 
 ### 4.3 字体、素材和第三方许可合规（领导要求“不能有任何侵权”）
@@ -376,8 +377,8 @@ BOARD_HOST="$BOARD_HOST" "$SCRIPTS/capture.sh" ./fb.png
 - [ ] `build-container/conf/local.conf` 中 `MACHINE = "mp13xsip-v10-adc"`；
 - [ ] `bitbake lvglsharp-demo` 成功，产出 `lvglsharp-demo_1.0-r0.*_armhf.deb`（约 26MB）；
 - [ ] 若构建完整镜像：`bitbake shuhe-test-image-core` 成功且产物时间戳为本次构建；`UBOOT_EXTLINUX_KERNEL_ARGS` 对 V10 含 `init=/usr/bin/v10-early-init`；rootfs 含 `v10-demo-assets`/`lcd-fix`/`lvglsharp-demo`；
-- [ ] 若板子可达（烧新完整镜像后）：`/proc/cmdline` 含 `init=/usr/bin/v10-early-init`；`/sys/class/backlight/panel-backlight/brightness` > 0；默认进入带 `06 LVGLSharp` 的仪表盘；点击 06 后应用 active、进程存在、`/dev/fb0` 非空（Starry Night Pilot 启动画面后在 AUTO PILOT 自动巡航）；移动鼠标切 MANUAL FLIGHT、左键长按加速、右键机炮、静置 3 秒自动恢复；`aplay` 占用 `hw:PWMDAC,0` 且 `pcm0p/sub0/status` 为 `RUNNING`；点“退出”回仪表盘；
-- [ ] 若板子可达且为 ADC5 单端改造 V10：DTB `shuhe,channels=<5>`、`shuhe,scope-channel=<6>`；SDR 为短波版（UI `V10 SDR / SW 5-15 MHz`，`sdr-trace.log` 显示 adc ≈5.0 MS/s、audio ≈48000 fps、drops 0）；退出后恢复 PF12/ch6 与仪表盘；SCOPE 显示 PF12/ch6 实时波形（dmesg `30000 samples`）；
+- [ ] 若板子可达（烧新完整镜像后）：`/proc/cmdline` 含 `init=/usr/bin/v10-early-init`；`/sys/class/backlight/panel-backlight/brightness` > 0；默认进入带 `06 LVGLSharp` 的仪表盘；点击 06 后应用 active、进程存在、`/dev/fb0` 非空；点“退出”回仪表盘；
+- [ ] 若板子可达且为 ADC5 单端改造 V10：DTB `shuhe,channels=<5>`、`shuhe,scope-channel=<6>`；SDR 为短波版（UI `V10 SDR / SW 5-15 MHz`，`sdr-trace.log` 出现 5–15 MHz 搜台 RF 如 `search tuned RF 5920000 Hz`，`journalctl -u mp13-sdr-once` 出现 `adc_capture ... 5.00 MS/s lost=0` 与 `aplay ... 48k stereo`）；退出后恢复 PF12/ch6 与仪表盘；SCOPE 显示 PF12/ch6 实时波形（dmesg `30000 samples`）；
 - [ ] 若只部署 .deb 到已有 rootfs：`dpkg -l lvglsharp-demo` 为 `ii`，默认 `is-enabled` = disabled，`verify.sh --reboot` 通过（通过 06 入口逻辑启动应用，进程存在，`/dev/fb0` 非空）；
 - [ ] `capture.sh` 生成的 PNG 是 800×480 的 LVGLSharp 界面图（不是白屏/旧看板/黑屏）。
 
@@ -408,7 +409,7 @@ BOARD_HOST="$BOARD_HOST" "$SCRIPTS/capture.sh" ./fb.png
 | 01 MUSIC/03 VIDEO 没声音或没画面 | 确认 `alsa-utils`、`v10-demo-assets`（生成的 `/root/demo_chime.wav`、`/root/video.rgb565`、`/root/video.wav`、脚本）在 rootfs；`mp13-video-play.sh` 调用 `/usr/bin/mp13-video`；运行 `check-image.sh` 看缺哪项 |
 | 04 SCOPE/05 SDR 打不开或与烧录前不一致 | 确认 `mp135-v10-demo` 包在镜像里且有 `/root/mp135_pf12_wave_smp.ko`、`/root/adc/mp135_adc_stream_5ms.ko`、`/root/adc/adc_capture`；模块必须与本次内核同一次构建以匹配 vermagic。再核对 DTB：`shuhe,channels=<5>`、`shuhe,scope-channel=<6>`、PB1/PF12 ANALOG，rootfs `panel-5/7.dtb` 哈希 `1d93a8c7…`/`a820df60…`（`check-image.sh` 会自动检查）。`gk-sdr-radio` 必须是短波 5–15 MHz 版（字符串含 `V10 SDR / SW 5-15 MHz`、不含 `2000OK` 和 `SPECTRUM  0.1 - 1.7 MHz`），以 `-DNO_ADC_ENTER -fno-tree-vectorize` 构建；`snd-pwm-dac` 必须支持 16000/48000 Hz。若是旧工作区，先 `FORCE_BOARD_LAYER=1 ./install-layer.sh` 后重编镜像 |
 | SDR 界面还是 0.1–1.7 MHz 中波 / 搜台像旧版 | 模板 `gk_sdr_radio.c` 被旧包覆盖了；重新 `FORCE_BOARD_LAYER=1 FORCE_LAYER=1 ./install-layer.sh` 后重编，新镜像应为 `V10 SDR / SW 5-15 MHz`（短波 5–15 MHz，5 kHz 栅格）；`check-image.sh` 会对旧中波 SDR 报 FAIL |
-| SDR 音频无声/变调 | 检查 `/root/snd-pwm-dac.ko` 是否为支持 16000+48000 Hz 的源码构建（模板含 `SNDRV_PCM_RATE_16000 | 48000`）；`/root/adc/adc_capture` 是否为直接写 FIFO+信号处理版本；短波 SDR 音频为 48 kHz，trace 应显示 `audio ~48000 fps`。不要手工在板上替换旧模块 |
+| SDR 音频无声/变调 | 检查 `/root/snd-pwm-dac.ko` 是否为支持 16000+48000 Hz 的源码构建（模板含 `SNDRV_PCM_RATE_16000 | 48000`）；`/root/adc/adc_capture` 是否为直接写 FIFO+信号处理版本；短波 SDR 音频为 48 kHz，`journalctl -b -u mp13-sdr-once` 应显示 `aplay hw:PWMDAC,0 48k stereo`，`sdr-trace.log` 搜索频率应在 5–15 MHz。不要手工在板上替换旧模块 |
 | 字体/素材侵权或缺少许可声明 | 确认 rootfs 含 `/opt/lvglsharp-demo/THIRD-PARTY-NOTICES.md` 与 `/opt/lvglsharp-demo/licenses/` 下 9 个许可文件（`check-image.sh` 会逐项检查）；Noto 字体必须保留 OFL 1.1 与版权声明；SixLabors 为传递依赖时必须保留 Split License + Apache-2.0；项目 GPL-2.0 源码/模块保留 `GPL-2.0.txt`；不要重新加入 `juebieshu.wav`/`duanfa.mp3`/第三方影视或 `2000OK` 品牌字样 |
 | SCOPE 通道不对/不刷新 | 确认 bootfs DTB 的 `shuhe,scope-channel = <6>` 且 `adc1_in0_pins_a` 同时包含 PF12/PB1 ANALOG；`dmesg` 应显示 `mp135_pf12_wave ... ch6 diff=0x0`；若 bootfs DTB 还是标准板 `channels=<6>` 版本，执行 `lcd-sync 5` 或烧入新镜像后 `reboot` |
 | CubeProgrammer 在 0x01/0x03 之间循环 | 确认 release 目录/TSV 来自本次新镜像，0x01 TF-A 与 0x03 FIP 是 `*-optee-programmer-usb.*`；OP-TEE 不能带 GK 的 `CFG_TEE_CORE_LOG_LEVEL=0 CFG_STM32MP_PROVISIONING=n`（会让 BL32 在编程模式也卡住）。刷新模板重编并用 `check-image.sh` 确认 FIP 保留默认 OP-TEE 配置 |

@@ -7,6 +7,8 @@ Status: **离线完整构建/镜像检查通过；SDR 已切换为短波 5–15 
 当前正式包：`mp13xsip-v10-lvglsharp-release-20261231-183302`（取代同日 `163943`、中波 SDR 的 `174803` 及中间包 `182108`/`182641`；旧 `v10-demo-release-20261230-rc1` 也已废弃）。
 `183302` 与 `174803` 的差异：`gk-sdr-radio` 由 2026-12-22 中波版本切换为 2026-12-24 短波 5–15 MHz 源码（移除第三方机型名 `2000OK`），并在 rootfs 安装完整许可文件/声明；DTB、SCOPE、驱动、其他演示与 LVGLSharp 保持已验证基线。
 
+> 注意：`release` 分支后续提交 `f366bb3`（`feat(lvglsharp): replace 06 demo with 3D pixel Starry Night airplane game`）更新了 06 LVGLSharp 应用；`183302` 归档及上述实板证据对应此前的短波/许可基线，从 `release` 最新 HEAD 重新构建会包含新的 06 应用。
+
 ## Locked manifest (`release.xml` / `release` 分支 `default.xml`)
 
 | 项目 | Revision |
