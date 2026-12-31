@@ -15,7 +15,7 @@ LVGLSharp .NET 10 graphics app + systemd autostart example on STM32MP13.
 ## 从 clone 复现 V10 LVGLSharp demo
 
 ```bash
-repo init -u https://github.com/stm32mp9527/oe-manifest.git -b release -m default.xml   # 日常开发用 -b develop；shuhe-dev 保留兼容
+REPO_URL=${REPO_URL:-https://github.com/GerritCodeReview/git-repo} repo init --no-clone-bundle -u https://github.com/stm32mp9527/oe-manifest.git -b release -m default.xml   # 日常开发用 -b develop；shuhe-dev 保留兼容
 repo sync -j8
 sh .repo/manifests/agents/setup.sh
 cd .repo/manifests/agents/skills_app/shuhe-ostl-lvglsharp/templates/scripts

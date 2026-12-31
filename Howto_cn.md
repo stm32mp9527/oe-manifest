@@ -10,9 +10,9 @@
 # 创建一个存放项目的目录并进入
 mkdir -p ~/shuhe-test && cd ~/shuhe-test
 
-repo init -u https://github.com/stm32mp9527/oe-manifest.git \
-          -b develop \
-          -m default.xml     # 稳定交付/复现固定版本用 -b release
+REPO_URL=${REPO_URL:-https://github.com/GerritCodeReview/git-repo} repo init --no-clone-bundle \
+          -u https://github.com/stm32mp9527/oe-manifest.git \
+          -b develop -m default.xml     # 稳定交付/复现固定版本用 -b release
 
 repo sync
 ```

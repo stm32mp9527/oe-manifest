@@ -133,7 +133,7 @@ echo "WS=$WS"
 
 # 1) 同步 manifest + 标准 Yocto 层（使用 HTTPS，无需预先配置 GitHub SSH key）
 export REPO_URL="${REPO_URL:-https://github.com/GerritCodeReview/git-repo}"
-repo init -u https://github.com/stm32mp9527/oe-manifest.git -b release -m default.xml   # 固定各子仓库 SHA；日常开发可用 -b develop
+repo init --no-clone-bundle -u https://github.com/stm32mp9527/oe-manifest.git -b release -m default.xml   # 固定各子仓库 SHA；日常开发可用 -b develop
 repo sync -j4 --no-clone-bundle
 # 校验标准层都同步下来（允许 repo 输出若干 warning，但目录必须存在）
 test -d layers/openembedded-core/meta
@@ -309,7 +309,8 @@ BOARD_HOST="$BOARD_HOST" "$SCRIPTS/capture.sh" ./fb.png
 | 现象 | 处理 |
 |---|---|
 | `repo: command not found` | 按 §3.2 安装 `repo`（apt 或下载官方 repo 启动器），确保它在 `PATH` |
-| `repo init`/`repo sync` 网络失败 | 检查能否访问 `https://github.com`；配置代理/镜像或重试；不要用 `git clone oe-manifest` 代替（那不会拉取 Yocto 层） |
+| `repo init` 报 `RemoteDisconnected` / 下载 `clone.bundle` 失败 | GitHub 不支持/会断开 clone.bundle；`repo init` 必须加 `--no-clone-bundle`（文档命令已加），并先 `export REPO_URL=https://github.com/GerritCodeReview/git-repo` 避免默认 gerrit 超时 |
+| `repo init`/`repo sync` 网络失败 | 检查能否访问 `https://github.com`（`curl -fsSLI --max-time 10 https://github.com`）；配置代理/镜像或重试；不要用 `git clone oe-manifest` 代替（那不会拉取 Yocto 层） |
 | 缺少 `gcc`/`chrpath`/`lz4`/`python3-jinja2` 等报错 | 重新执行 §3.2 的完整 apt 依赖安装 |
 | `dotnet not found` / `.NET SDK` 下载失败 | 检查到 `https://dot.net` 的网络；或让用户提供已装 .NET 10 SDK 并设置 `DOTNET_ROOT=<SDK目录>`；然后重跑 `./bootstrap-dotnet.sh` |
 | `locale` 报错 | `sudo locale-gen en_US.UTF-8`，`export LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8` |
