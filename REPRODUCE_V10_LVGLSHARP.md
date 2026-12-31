@@ -246,7 +246,7 @@ echo "RELEASE_DIR=$RELEASE_DIR"
   - 03 VIDEO：`/usr/bin/mp13-video`、`/root/mp13-video-play.sh`、`/root/video.rgb565`、`/root/video.wav`（构建时生成的 3s 800×480 RGB565 几何动画 + WAV，合法可分发）；
   - 04 SCOPE：`/root/mp135_pf12_wave_smp.ko`、`mp135-pf12-adc.service`（读取 DTB `shuhe,scope-channel=<6>`，固定 PF12/ch6；2026-12-22 示波器基线：3 点中值/64 点平滑、AC 去斜率、2px 线宽、30000 点采集与线性触发）；
   - 05 SDR：`/root/adc/mp135_adc_stream_5ms.ko`、`/root/adc/adc_capture`、`/usr/bin/gk-sdr-radio`、`/root/mp13-sdr-once.sh`（PB1/ch5，**短波 5–15 MHz**：5 kHz 栅格、4 个 2.5 MHz Nyquist 区折叠到 0–2.5 MHz 基带、2 阶 CIC R=20 + 64 抽头 FIR ÷5 + 81 抽头信道 FIR、48 kHz 立体声音频、32768 点搜索 FFT 按短波米波段扫描；UI 显示 `V10 SDR / SW 5-15 MHz`，已移除 `2000OK` 字样；`gk-sdr-radio` 以 `-DNO_ADC_ENTER -fno-tree-vectorize` 构建，模块切换由 service 脚本独占）；`snd-pwm-dac` 同时支持 16k/48k Hz，`adc_capture` 直接写 FIFO 并支持 SIGTERM 优雅退出；
-  - 06 LVGLSharp：`/opt/lvglsharp-demo/lvglsharp-demo`、`/opt/lvglsharp-demo/assets/fonts/NotoSansSC-Regular.otf`、`/usr/lib/systemd/system/lvglsharp-demo.service`。
+  - 06 LVGLSharp：`/opt/lvglsharp-demo/lvglsharp-demo`、`/opt/lvglsharp-demo/assets/fonts/NotoSansSC-Regular.otf`、`/usr/lib/systemd/system/lvglsharp-demo.service`；应用为 **Starry Night Pilot** 3D 像素·星月夜飞机游戏（Auto Pilot 自动巡航、鼠标控机头/左键长按加速/右键机炮、静置 3 秒自动恢复、48 kHz 程序化 PWM DAC 音频、退出回仪表盘），画面/音乐/音效全部由代码实时生成。
 - 驱动模块由 `mp135-v10-demo.bb` 针对本次构建内核编译（vermagic 必须与 rootfs `/lib/modules/<ver>` 匹配）。
 - 启动镜像/FIP 回归：V10 的 OP-TEE 必须保持默认日志/配置（GK 的 `CFG_TEE_CORE_LOG_LEVEL=0 CFG_STM32MP_PROVISIONING=n` 不能套到 V10，否则 BL32 会在 `Booting BL32` 后死住并触发 0x74 复位循环）；`check-image.sh` 会检查 FIP 中保留默认 OP-TEE 配置字符串。
 - 烧录包自动生成在 `build-container/tmp-glibc/deploy/release/mp13xsip-v10-lvglsharp-release-*/`，使用其中的 `FlashLayout_emmc_v10-lvglsharp-release.tsv`：0x01/0x03 使用本次生成的 USB programmer TF-A/FIP，0x04/0x05 TF-A、0x08/0x09 FIP-A/B 都来自本次构建（FIP-B 冗余写入同一 FIP），`u-boot-env` 保持 `none`；`check-image.sh` 会逐行校验 TSV 引用的文件存在且非空。
@@ -277,7 +277,7 @@ ps w | grep -E 'mp13-dashboard|gk-sdr|adc_capture' | grep -v grep
 ssh "$BOARD_HOST" 'cat /proc/cmdline; echo; cat /sys/class/backlight/panel-backlight/brightness; echo; pidof mp13-dashboard; systemctl is-enabled lvglsharp-demo.service 2>&1; ls /usr/bin/v10-early-init /root/mp135_pf12_wave_smp.ko /root/adc/mp135_adc_stream_5ms.ko /root/adc/adc_capture /root/demo_chime.wav /root/video.rgb565 /root/mp13-video-play.sh'
 # 期望：cmdline 含 init=/usr/bin/v10-early-init；brightness > 0；仅一个 mp13-dashboard；lvglsharp-demo 为 disabled；演示文件齐全
 ```
-屏幕上应先看到数核智能启动画面/仪表盘（带右上角 `06 LVGLSharp`）；逐项点击 01 MUSIC、02 TERMINAL、03 VIDEO、04 SCOPE、05 SDR、06 LVGLSharp，确认都能进入并正常返回主界面（06 退出回仪表盘）。若板子不在本机网络，不要伪造上板结果；在报告中写明“已构建新镜像但未烧录”，并列出新镜像/release 目录路径、SHA256 和时间戳。
+屏幕上应先看到数核智能启动画面/仪表盘（带右上角 `06 LVGLSharp`）；逐项点击 01 MUSIC、02 TERMINAL、03 VIDEO、04 SCOPE、05 SDR、06 LVGLSharp，确认都能进入并正常返回主界面（06 进入 Starry Night Pilot：无鼠标操作时为 AUTO PILOT 自动巡航；移动鼠标切 MANUAL FLIGHT 并由光标控制机头，左键长按加速、右键机炮，停止操作 3 秒回 AUTO PILOT；板载音频口有引擎/音乐/机炮声；点右上角“退出”回仪表盘）。若板子不在本机网络，不要伪造上板结果；在报告中写明“已构建新镜像但未烧录”，并列出新镜像/release 目录路径、SHA256 和时间戳。
 
 ### 4.2 发布分支与版本固定
 
@@ -376,7 +376,7 @@ BOARD_HOST="$BOARD_HOST" "$SCRIPTS/capture.sh" ./fb.png
 - [ ] `build-container/conf/local.conf` 中 `MACHINE = "mp13xsip-v10-adc"`；
 - [ ] `bitbake lvglsharp-demo` 成功，产出 `lvglsharp-demo_1.0-r0.*_armhf.deb`（约 26MB）；
 - [ ] 若构建完整镜像：`bitbake shuhe-test-image-core` 成功且产物时间戳为本次构建；`UBOOT_EXTLINUX_KERNEL_ARGS` 对 V10 含 `init=/usr/bin/v10-early-init`；rootfs 含 `v10-demo-assets`/`lcd-fix`/`lvglsharp-demo`；
-- [ ] 若板子可达（烧新完整镜像后）：`/proc/cmdline` 含 `init=/usr/bin/v10-early-init`；`/sys/class/backlight/panel-backlight/brightness` > 0；默认进入带 `06 LVGLSharp` 的仪表盘；点击 06 后应用 active、进程存在、`/dev/fb0` 非空；点“退出”回仪表盘；
+- [ ] 若板子可达（烧新完整镜像后）：`/proc/cmdline` 含 `init=/usr/bin/v10-early-init`；`/sys/class/backlight/panel-backlight/brightness` > 0；默认进入带 `06 LVGLSharp` 的仪表盘；点击 06 后应用 active、进程存在、`/dev/fb0` 非空（Starry Night Pilot 启动画面后在 AUTO PILOT 自动巡航）；移动鼠标切 MANUAL FLIGHT、左键长按加速、右键机炮、静置 3 秒自动恢复；`aplay` 占用 `hw:PWMDAC,0` 且 `pcm0p/sub0/status` 为 `RUNNING`；点“退出”回仪表盘；
 - [ ] 若板子可达且为 ADC5 单端改造 V10：DTB `shuhe,channels=<5>`、`shuhe,scope-channel=<6>`；SDR 为短波版（UI `V10 SDR / SW 5-15 MHz`，`sdr-trace.log` 显示 adc ≈5.0 MS/s、audio ≈48000 fps、drops 0）；退出后恢复 PF12/ch6 与仪表盘；SCOPE 显示 PF12/ch6 实时波形（dmesg `30000 samples`）；
 - [ ] 若只部署 .deb 到已有 rootfs：`dpkg -l lvglsharp-demo` 为 `ii`，默认 `is-enabled` = disabled，`verify.sh --reboot` 通过（通过 06 入口逻辑启动应用，进程存在，`/dev/fb0` 非空）；
 - [ ] `capture.sh` 生成的 PNG 是 800×480 的 LVGLSharp 界面图（不是白屏/旧看板/黑屏）。

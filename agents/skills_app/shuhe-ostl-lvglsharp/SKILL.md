@@ -55,8 +55,8 @@ description: |
     - `Program.cs` 读取 `/proc/bus/input/devices`，选择带 REL/ABS 能力的 pointer event 传给
       `FrameBufferView("/dev/fb0", pointer, 72f)`（V10 上 `event0` 是 gpio-keys，`event1` 才是
       Logitech USB mouse；可用 `LVGLSHARP_POINTER_DEVICE` 覆盖调试）。
-    - `MainForm` 在 LVGL sys layer 创建可见光标；对 V10 相对鼠标用 `NativePointer.cs` 直接读 `/dev/input/event1` 并 `lv_indev_set_read_cb()` 注入（解决仅 X 卡最左列的问题）；绝对设备走原 evdev 路径。
-    - `SEND EVENT` 按钮用于验证点击事件；`退出 EXIT` 调用 `/usr/bin/v10-dashboard-resume`（不存在时清屏回退）后正常退出，回到仪表盘。
+    - `MainForm` 不再使用 LVGL sys layer 光标：游戏画布内绘制像素准星；`NativePointer.cs` 读取全部相对鼠标设备（真实 USB 鼠标 + 可选 uinput 测试鼠标）并合并注入 `lv_indev_set_read_cb()`（解决仅 X 卡最左列的问题）；绝对设备走原 evdev 路径。
+    - 06 运行 **Starry Night Pilot** 3D 像素·星月夜飞机游戏：400×240 RGB565 渲染 ×2 放大到 800×480 LVGL canvas；自动巡航（静置 3 秒）/鼠标光标控机头/左键长按加速/右键机炮/夜间地形与村庄/无限程序化地图；`GameAudio.cs` 以 16 kHz 合成、3× 上采样 48 kHz 立体声经 `aplay -D hw:PWMDAC,0` 输出实时音频（引擎/风声/和弦/钟音/机炮/爆炸）。全部画面、音乐、音效由代码实时生成，无第三方素材；右上角“退出”调用 `/usr/bin/v10-dashboard-resume`（不存在时清屏回退）后正常退出，回到仪表盘。
 12. **不要保留旧 .NET 8 demo**：模板已删除 `v10-dotnet-demo`/`dotnet-demo-play.sh` 及旧 dashboard
     的 `.NET DEMO` 按钮；`meta-lvglsharp` 的 image bbappend 在 rootfs 后处理里清理
     `/root/dotnet-demo*`，`deploy.sh` 也会在部署时清理旧 rootfs 中的同名残留。
