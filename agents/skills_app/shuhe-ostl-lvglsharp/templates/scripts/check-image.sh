@@ -82,6 +82,19 @@ echo "$EXTLINUX" | grep -q 'init=/usr/bin/v10-early-init' && pass "extlinux.conf
 echo "$EXTLINUX" | grep -q 'gk-early-init' && fail "extlinux.conf still contains gk-early-init" || pass "extlinux.conf has no gk-early-init"
 [ -s "$BOOTFS" ] || fail "empty bootfs"
 debugfs -R 'stat /stm32mp135f-mp13xsip-v10-adc.dtb' "$BOOTFS" 2>/dev/null | grep -q '^Inode:' && pass "bootfs DTB present" || fail "bootfs DTB missing"
+if command -v dtc >/dev/null 2>&1; then
+  debugfs -R "dump /stm32mp135f-mp13xsip-v10-adc.dtb $TMP/boot.dtb" "$BOOTFS" >/dev/null 2>&1 || true
+  if [ -s "$TMP/boot.dtb" ]; then
+    dtc -I dtb -O dts "$TMP/boot.dtb" > "$TMP/boot.dts" 2>/dev/null || true
+    if grep -q 'v10,ltdc-rotation = <0x01>' "$TMP/boot.dts"; then
+      pass "bootfs DTB default panel profile = 5in (rotation 0x01)"
+    else
+      fail "bootfs DTB default panel profile is not 5in (rotation 0x01); current small screen will be rotated"
+    fi
+  else
+    fail "cannot dump bootfs DTB for panel profile check"
+  fi
+fi
 
 echo "== module/kernel vermagic checks"
 root_must_have "/lib/modules"
@@ -91,6 +104,13 @@ for p in /root/mp135_pf12_wave_smp.ko /root/adc/mp135_adc_stream_5ms.ko /root/sn
   vm="$(strings "$out" | sed -n 's/^vermagic=\([^ ]*\).*/\1/p' | head -n 1 || true)"
   [ -n "$vm" ] && pass "$p vermagic=$vm" || fail "$p missing vermagic"
   printf '%s\n' "$vm" >> "$TMP/vermagics"
+  if command -v readelf >/dev/null 2>&1; then
+    if readelf -S "$out" 2>/dev/null | grep -q '\.symtab'; then
+      pass "$p has .symtab (loadable)"
+    else
+      fail "$p stripped (.symtab missing; kernel rejects 'module has no symbols')"
+    fi
+  fi
 done
 if [ "$(sort -u "$TMP/vermagics" 2>/dev/null | wc -l)" = "1" ]; then pass "all demo modules share same vermagic"; else fail "demo module vermagic mismatch"; fi
 

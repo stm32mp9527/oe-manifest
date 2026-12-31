@@ -40,6 +40,8 @@ export BOARD_HOST=root@<V10-IP>
 
 全新电脑（缺 `repo`、Yocto 依赖或 `.NET`）先看 `REPRODUCE_V10_LVGLSHARP.md` §3 的依赖安装与检查。
 
+屏幕方向：当前 V10 板子接的是 **5 寸小屏**，模板 `kernel.dts` 默认已是 5" profile（LTDC 硬件 `0x01`、invert-y=0）；换 7" 屏执行 `lcd-sync 7 && reboot`，切回 5" 用 `lcd-sync 5 && reboot`。`lcd-sync` 会从 `/extlinux/extlinux.conf` 自动找当前 bootfs DTB 文件名。
+
 板卡/构建目录映射：
 - **MP13xSIP V10**（本 skill 唯一上板实测的板）：`MACHINE=mp13xsip-v10-adc`，
   构建目录 `build-container`；`BOARD_KIND=mp13xsip-v10`；部署时通过 `BOARD_HOST=root@<V10-IP>` 指定板子地址
@@ -69,6 +71,7 @@ sh .repo/manifests/agents/setup.sh   # 把 agents/skills_*/* 注册到 ~/.config
   `LV_MEM_SIZE=512KB` 重编，recipe 安装时覆盖 NuGet 原包，App 代码不再自定义 framebuffer backend。
 - 板子只有 256MB RAM：8.1MB 全量字体会被 11 个字号各拷贝一份导致 OOM/thrash；必须用 46KB 子集字体。
 - 离线 NuGet feed 中 `lvglsharp.core.9.5.1.nupkg` 已打字体 Y 原点补丁；不要覆盖为原版。
+- **完整演示镜像启动与依赖（2026-12-31 实板修复）**：FIP 的 U-Boot HW_CONFIG 必须使用 ST test DTB（V10 kernel 派生的 `u-boot.dts` 会让 U-Boot 在 BL33 处循环 `Reset reason 0x74`，造成 CubeProgrammer 0x01/0x03 循环）；已改为 recipe 安装 `stm32mp135f-test.dts`/`stm32mp135f-test-u-boot.dtsi` 为 V10 U-Boot DTB。`mp135-v10-demo.bb` 加 `INHIBIT_PACKAGE_STRIP=1` 防止 `/root/*.ko` 被 strip 后内核报 `module has no symbols (stripped?)`。5" 小屏默认方向已调正（rotation 0x01）；`lcd-sync` 已适配新 bootfs DTB 名。实板空白 eMMC 全量烧录 0x01..0x13 成功，进入 Linux 仪表盘。
 - **完整演示镜像依赖（2026-12-30 修复）**：完整镜像通过 `mp135-v10-demo` 构建/安装 PF12、5MS ADC、PWM DAC 驱动与 `adc_capture`；`v10-demo-assets` 安装音乐/视频/终端/SDR 脚本，并由 `gen_demo_media.py` 构建时生成可合法分发的 `demo_chime.wav`/`video.rgb565`/`video.wav`；`alsa-utils` 提供 `aplay`；构建后自动检查菜单引用齐全。旧第三方 `juebieshu.wav`/`duanfa.mp3` 不再打包。
 - **CubeProgrammer 0x01/0x03 循环 / 启动 0x74 BL32 复位循环（2026-12-30 修复）**：根因是 GK 的 `CFG_TEE_CORE_LOG_LEVEL=0 CFG_STM32MP_PROVISIONING=n` 无条件套到 V10 的 OP-TEE；该 bbappend 已限定仅 `GK_MP135_FASTBOOT=1` 生效。重建后 V10 OP-TEE pager 与旧已知可用 FIP 完全一致（sha256 `ab3ba773...`，586840 字节），`check-image.sh` 会验证新 FIP 保留默认 OP-TEE 配置。实板空白 eMMC 烧录验收仍需在板卡可达时完成并如实记录。
 - **完整镜像启动链路（2026-12-29 修复）**：V10 `init=/usr/bin/v10-early-init`（GK 才用 `gk-early-init`，由 `MP135_EARLY_INIT` 按 machine 生成）；`v10-demo-assets` 编译安装 early-init/dashboard-stop/resume/run、面板脚本与 `/etc/v10-panel-flip`；V10 DTS 默认背光 0，由 early-init 在 fb0 就绪后写 brightness=2；默认只由 early-init supervisor 拉起唯一 dashboard，`mp13-dashboard.service` 和 `lvglsharp-demo.service` 都不 enabled。完整镜像必须烧空白 eMMC 验证。

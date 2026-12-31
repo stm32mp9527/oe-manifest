@@ -15,6 +15,12 @@ B = "${WORKDIR}/build"
 
 inherit module
 
+# Modules live in /root (not /lib/modules), so Yocto package stripping would
+# remove .symtab and the kernel rejects them with "module has no symbols
+# (stripped?)". Keep the .ko files untouched.
+INHIBIT_PACKAGE_STRIP = "1"
+INHIBIT_PACKAGE_DEBUG_SPLIT = "1"
+
 do_compile() {
     mkdir -p ${B}
     cp ${S}/mp135_adc_stream.c ${S}/mp135_adc_math.h ${S}/mp135_adc_stream_uapi.h \

@@ -92,3 +92,12 @@ Fast-boot iteration 2 (demoopt4):
 - Release workflow: `build.sh --image` runs `package-release.sh` (self-contained
   FlashLayout TSV using this build's programmer TF-A/FIP + FIP-A/B + all images,
   `SHA256SUMS`) and `check-image.sh` (rootfs/menu/modules/OP-TEE/TSV checks).
+
+Small-panel default (2026-12-31):
+- Current V10 board uses the 5" small panel; kernel.dts default /chosen profile is
+  now `v10,ltdc-rotation = <0x01>`, `v10,panel-invert-y = <0>` (no 180-flip).
+- `lcd-sync` now resolves the real bootfs DTB path from `/extlinux/extlinux.conf`
+  (supports `stm32mp135f-mp13xsip-v10-adc.dtb` and legacy `-dmaprio.dtb`).
+  Use `lcd-sync 7` + reboot for 7" panel, `lcd-sync 5` + reboot for 5".
+- `mp135-v10-demo.bb` sets `INHIBIT_PACKAGE_STRIP=1` so `/root/*.ko` keep their
+  symbol tables (otherwise kernel rejects `module has no symbols (stripped?)`).

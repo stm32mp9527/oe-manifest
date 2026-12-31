@@ -712,9 +712,24 @@ int main(void)
         }
     }
 
-    /* Let the shell go, then restore the framebuffer. */
-    kill(child, SIGTERM);
-    waitpid(child, NULL, 0);
+    /* Let the shell go, then restore the framebuffer.  Interactive /bin/sh
+     * ignores SIGTERM, so signal the whole PTY process group and fall back
+     * to SIGKILL; otherwise systemctl stop waits for the 90s timeout. */
+    {
+        int st = 0;
+        int reaped = 0;
+        kill(-child, SIGTERM);
+        kill(child, SIGTERM);
+        for (int i = 0; i < 50; i++) {
+            if (waitpid(child, &st, WNOHANG) == child) { reaped = 1; break; }
+            usleep(20000);
+        }
+        if (!reaped) {
+            kill(-child, SIGKILL);
+            kill(child, SIGKILL);
+            waitpid(child, &st, 0);
+        }
+    }
     for (int i = 0; i < kbd_n; i++)
         close(kbd_fd[i]);
     close(master);

@@ -122,6 +122,7 @@ export BOARD_HOST=root@<V10-IP>
 ```
 
 全新电脑（缺 `repo`、Yocto 依赖、.NET 10 SDK）请先按 `REPRODUCE_V10_LVGLSHARP.md` §3 安装/检查依赖。
+V10 当前板子为 **5 寸小屏**，模板默认 DTB 已是 5" 方向（`v10,ltdc-rotation=<0x01>`）；切 7" 大屏在板上执行 `lcd-sync 7 && reboot`，切回 5" 用 `lcd-sync 5 && reboot`。
 
 当前实测板：MP13xSIP V10（`MACHINE=mp13xsip-v10-adc`，构建目录 `build-container`，
 800×480 RGB565；脚本不预设板子 IP，部署/验证/抓屏前必须显式设置 `BOARD_HOST=root@<板子IP>`）。

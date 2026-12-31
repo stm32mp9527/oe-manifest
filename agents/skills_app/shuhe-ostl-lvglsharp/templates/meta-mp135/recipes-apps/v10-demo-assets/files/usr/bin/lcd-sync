@@ -51,7 +51,18 @@ dir=$(mktemp -d /run/lcd-switch.XXXXXX)
 mount -t ext4 -o nodev,nosuid,noexec "$dev" "$dir" || { rmdir "$dir"; exit 4; }
 trap 'umount "$dir" >/dev/null 2>&1 || true; rmdir "$dir" >/dev/null 2>&1 || true' EXIT
 
-dst=$dir/stm32mp135f-mp13xsip-v10-dmaprio.dtb
+# Find the DTB actually referenced by extlinux.conf (the modern image uses
+# stm32mp135f-mp13xsip-v10-adc.dtb; older packages used the -dmaprio name).
+dtbfile=
+if [ -f "$dir/extlinux/extlinux.conf" ]; then
+    dtbfile=$(sed -n 's/^[[:space:]]*FDT[[:space:]]*\(\/[^[:space:]]*\).*/\1/p' "$dir/extlinux/extlinux.conf" | tail -n 1)
+fi
+dst="$dir/stm32mp135f-mp13xsip-v10-dmaprio.dtb"
+if [ -n "$dtbfile" ] && [ -e "$dir$dtbfile" ]; then
+    dst="$dir$dtbfile"
+elif [ -e "$dir/stm32mp135f-mp13xsip-v10-adc.dtb" ]; then
+    dst="$dir/stm32mp135f-mp13xsip-v10-adc.dtb"
+fi
 test -f "$dst" && test ! -L "$dst" || { echo "bootfs DTB missing or symlink" >&2; exit 5; }
 
 if ! cmp -s "$src" "$dst"; then

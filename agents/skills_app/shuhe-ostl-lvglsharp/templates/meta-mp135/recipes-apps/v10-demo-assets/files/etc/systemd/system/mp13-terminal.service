@@ -5,6 +5,7 @@ After=multi-user.target
 [Service]
 EnvironmentFile=-/etc/v10-panel-flip
 Type=simple
+TimeoutStopSec=5
 ExecStart=/root/mp13-terminal.sh
 ExecStopPost=/usr/bin/v10-dashboard-resume
 

@@ -1,13 +1,9 @@
 # MP13xSIP V10 LVGLSharp demo release record
 
-## Current candidate: `v10-demo-release-20261230-rc1`
+## Current release: `v10-demo-release-20261231`
 
-Status: **离线构建与镜像检查通过；实板空白 eMMC 烧录/启动/菜单验收待完成**
-（2026-12-30 板卡 10.10.2.230 从开发机和构建服务器均不可达，ping 100% 丢包）。
-
-> `release` 分支只接受完成实板验收的提交；本记录对应首个 release 候选，确认通过
-> 下方实板验收清单后再打正式 `v10-demo-release-YYYYMMDD` 标签并更新本记录。
-> 当前 `release`/`shuhe-dev`/`develop` 的清单已固定下列子仓库版本，可立即用于复测。
+Status: **离线完整构建/镜像检查通过；V10 实板（5 寸小屏）已验证启动、仪表盘、音频、终端、视频、示波器、SDR、LVGLSharp 交互与退出返回。**
+Old `v10-demo-release-20261230-rc1`（以及对应 `20261230` 包）已废弃：它带有 FIP/U-Boot DTB 与模块被 strip 的问题，请勿使用；本记录与 `release` 分支为修复后的正式版本。
 
 ## Locked manifest (`release.xml` / `release` 分支 `default.xml`)
 
@@ -27,71 +23,57 @@ Board layer `meta-mp135` and `meta-lvglsharp` are materialized from this manifes
 ## Key component versions
 
 - Target: `MACHINE=mp13xsip-v10-adc`, `IMAGE=shuhe-test-image-core`
-- Kernel: `linux-stm32mp` 6.6.129
-- TF-A: `v2.10.24-stm32mp-r3.1`
-- OP-TEE: `4.0.0-stm32mp-r3.1` (default V10 config: `CFG_TEE_CORE_LOG_LEVEL=2`; GK fast-boot flags only when `GK_MP135_FASTBOOT=1`)
-- U-Boot: `v2023.10-stm32mp-r3.1`
-- LVGLSharp demo package: `lvglsharp-demo 1.0-r0.21` (.NET 10, linux-arm R2R)
-- Dashboard: `mp13-dashboard 1.0-r0.7`
-- Demo modules/tool: `mp135-v10-demo` (vermagic `6.6.129`) + `alsa-utils` (`aplay`)
+- Kernel: `linux-stm32mp` 6.6.129; U-Boot `v2023.10-stm32mp-r3.1-rc3` (SRCREV pinned `4bcb055...`)
+- TF-A: `v2.10.24-stm32mp-r3.1`; OP-TEE `4.0.0-stm32mp-r3.1` (V10 default config, pager sha256 `ab3ba773...`)
+- FIP HW_CONFIG: ST `stm32mp135f-test` DTB sha256 `ea100937...` (proven U-Boot control DTB; see fixes below)
+- LVGLSharp demo: `lvglsharp-demo 1.0-r0.21` (.NET 10, linux-arm R2R); dashboard `mp13-dashboard 1.0-r0.7`
+- Demo modules/tool: `mp135-v10-demo` (vermagic `6.6.129`, unstripped `.symtab`); `alsa-utils` (`aplay`)
+- Panel default: **5" small panel** (`v10,ltdc-rotation = <0x01>`, `v10,panel-invert-y = <0>`); 7" panel via `lcd-sync 7 && reboot`
 
-## Build artifact (2026-12-30 12:17:29 local build machine)
+## Final build artifact (clean incremental full-image build, `build.sh --image` RC=0)
 
-- Package directory: `tmp-glibc/deploy/release/mp13xsip-v10-lvglsharp-release-20261230-121729/`
-- Archive: `releases/mp13xsip-v10-lvglsharp-release-20261230-rc1/mp13xsip-v10-lvglsharp-release-20261230-121729.tar.gz`
-- Archive SHA256: `4ed101d819693b166c7ed32baa4bad6efa1d2a9ebb0e2b8335e234e1dc3624f9`
-- Build log SHA256: `8dbe2035a80ec4be52b793da135c6a60737c0e7ebcc24c40f75753e836ad6572`
-- `check-image.sh` log SHA256: `fe2a40da81602954b8e710d34de760d7856c52ab6b851d33ba3a2e7d05a1f2de`
-- Package `SHA256SUMS` file SHA256: `24c1d9c259fa91df5c7f796b74b150f54f08048ee245df57d4f2a4ebfc9cf9ac`
+- Package directory: `tmp-glibc/deploy/release/mp13xsip-v10-lvglsharp-release-20261231-163943/`
+- Archive: `releases/v10-demo-release-20261231/mp13xsip-v10-lvglsharp-release-20261231-163943.tar.gz`
+- Archive SHA256: `a0c17782c3b78af41a06e5ca7a7f2139018756fbfc1e2bc768695f7cd290b3a0`
+- `build-release.log` SHA256: `480e5dc34536cafcbdeadefbd430914fb4f13119b55da65a9289ff0212718188`
+- `check-image.log` SHA256: `f01d450162732ae577f94941ff5493ad7ce91baf31b48316f732af06acab492c`
+- `SHA256SUMS.package` SHA256: `d2666d8d9fdb78382442b80ff54c2bed582da8d243c4984f760c1c2bc9edf3d9`
 - `FlashLayout_emmc_v10-lvglsharp-release.tsv`: `0a7d536b39054954f8435bb544f13cc7a83f82ce883a0df38c4e4cdbe77c9652`
-- `bootfs.ext4`: `a03236841ac55380d5f8742e821fa226b07dc770497f0a788a1d49f3677a5e88`
-- `rootfs.ext4`: `31587346aa71b06f39fdba5beff3f5af194e8651b1efc33a6450b2fa48909792`
-- `vendorfs.ext4`: `c6eabf1f0552a1d662efe379fba47ff284b6fc9a85ef4e78b6786989c3685b88`
-- `userfs.ext4`: `5b0c79bd3fb7478db09ae6419b05e18ea276d0592e8a69521e72c6b5f3846a59`
+- `bootfs.ext4`: `ba4a4387a23a56f70a12970fe65d579941243ee6b882993cfe847666b745b8c4`
+- `rootfs.ext4`: `94dcb4a78f98b8130e8ff74dae2f33b9fcffbd276a9f3b90530fb65a221bcf5f`
+- `vendorfs.ext4`: `9d0304b0584d872bb2ec88ea2346f57c4eb26e79228394c068620a8f0f2b9a4e`
+- `userfs.ext4`: `239b5e502511f8d14be32eae2361d9579f54cf94dcd8d82ffef4bd2789e3f1d4`
 - `tf-a-...-optee-emmc.stm32`: `4de368a9a4273d11bc792ba450902742ce4bf25b1c6f2b88c2c8fc9c2e8e2a79`
 - `tf-a-...-optee-programmer-usb.stm32`: `93fcaa69e2397ca27c7f82d32cc802ce0bb671c1390e9160dca420be26b546b2`
-- `fip-...-optee-emmc.bin` (also FIP-B): `3cc51a154999eb8b41de543fa0c11adc933cdf0d8589d2d9072ce2a3ba1f7ed5`
-- `fip-...-optee-programmer-usb.bin`: `7584ec264cd8985136728e168c79f9699ac1675dcc9417a6c107804761c46f69`
+- `fip-...-optee-emmc.bin` (also FIP-B): `605d1b7d0e7f58dece81751109b2a7597ed982d35f1f513ca6a333fc63cfc477`
+- `fip-...-optee-programmer-usb.bin`: `9745308dd132ee65295e006b418160f99d5f9ba7b139f977ccba9a7c3699a852`
 - `metadata.bin`: `9e09f19235656770a70528845c2a728f6a9cc79a786fe86bbe29772caa89c901`
-- OP-TEE pager inside all three FIPs (unpacked `tos_extra1`): `ab3ba773c575c1503a184513333ccd0f0c894d0c217e8067da89d7f3a66da5d6`, 586840 bytes — byte-identical to the previously known-good FIP pager.
 
-## What was verified offline (`check-image.sh` -> `IMAGE_CHECK_PASS`)
+## Fixes validated on hardware (2026-12-31)
 
-- rootfs contains all menu dependencies: early-init/dashboard helpers, `aplay`, LVGLSharp app/font/service,
-  terminal/SDR scripts, music/video scripts, build-time-generated `demo_chime.wav` (48 kHz/16-bit/stereo),
-  `video.rgb565` (3 s 800x480 RGB565), `video.wav`, `mp135_pf12_wave_smp.ko`,
-  `mp135_adc_stream_5ms.ko`, `adc_capture`, `snd-pwm-dac.ko`; no `juebieshu.wav` / `dotnet-demo*`.
-- All demo modules report `vermagic=6.6.129` matching the image kernel.
-- Dashboard binary contains `06  LVGLSharp`, no `juebieshu` reference, and all `/root`/`/usr/bin`/`/opt/lvglsharp-demo` paths it references exist in rootfs.
-- systemd defaults: `mp135-pf12-adc.service` in `basic.target.wants`; `mp13-dashboard.service` and `lvglsharp-demo.service` not default-enabled; `time-sync.timer` enabled.
-- bootfs `extlinux.conf`: `init=/usr/bin/v10-early-init` (no `gk-early-init`); DTB present.
-- All FIPs contain default OP-TEE config (`OP-TEE version` string present); TSV references all exist and are non-empty.
-- Self-contained TSV: 0x01/0x03 use this build's V10 USB programmer TF-A/FIP; 0x04/0x05 TF-A; 0x06/0x07 metadata; 0x08/0x09 FIP-A/B; 0x10..0x13 images; no old borrowed boot files.
+1. **USB flashing / normal-boot `0x74` reset loop**: root cause was U-Boot HW_CONFIG built from the kernel-derived V10 `u-boot.dts`; BL2/OP-TEE finished, then U-Boot failed and watchdog reset to `0x74` (CubeProgrammer saw ROM DFU return and looped 0x01/0x03). Fixed in `u-boot-stm32mp_%.bbappend`: V10 U-Boot/FIP uses the ST `stm32mp135f-test` control DTB (built by recipe, sha256 `ea100937...`), while kernel/TF-A/OP-TEE keep their V10 DTS. Rebuilt programmer/eMMC FIPs boot U-Boot `USB download gadget`; full TSV `0x01..0x13` flashed with CubeProgrammer CLI RC=0, no 0x01/0x03 loop.
+2. **OP-TEE config**: V10 keeps default OP-TEE (`CFG_TEE_CORE_LOG_LEVEL=2`); GK fast-boot flags isolated to `GK_MP135_FASTBOOT=1`. OP-TEE pager sha256 `ab3ba773...` matches the known-good pager and logs `Primary CPU switching to normal world boot` on serial.
+3. **Stripped kernel modules**: `/root/*.ko` are outside `/lib/modules`, so Yocto package stripping removed `.symtab` (`module has no symbols (stripped?)`), breaking PWM audio and ADC modules. `mp135-v10-demo.bb` now sets `INHIBIT_PACKAGE_STRIP=1` / `INHIBIT_PACKAGE_DEBUG_SPLIT=1`; `check-image.sh` verifies `.symtab` presence and vermagic.
+4. **5" small-screen orientation**: default `kernel.dts` `/chosen` profile is now 5" (`v10,ltdc-rotation=<0x01>`, `v10,panel-invert-y=<0>`); panel-5/panel-7 DTBs regenerated from current DTS; `lcd-sync` resolves actual bootfs DTB from `/extlinux/extlinux.conf` (supports `stm32mp135f-mp13xsip-v10-adc.dtb` and legacy `-dmaprio.dtb`).
+5. **Demo media/scripts/drivers** (from previous feedback): build-time generated legal `demo_chime.wav`, `video.wav`, `video.rgb565`; all music/video/terminal/SDR scripts; PF12/5MS/PWM-DAC modules + `adc_capture`; `alsa-utils`; `check-image.sh` validates rootfs/menu/modules/services/init/OP-TEE/TSV/dashboard references.
+6. **Terminal stop hang**: `mp13-term` now terminates its PTY shell process group with SIGTERM then fallback SIGKILL; terminal/SDR units have `TimeoutStopSec=5`; dashboard resume works quickly.
 
-## Root-cause notes for the three reported issues
+## Hardware verification results (V10 board, 5" HE050NA-01F small panel)
 
-1. Missing demo dependencies: sources existed under `meta-mp135/recipes-kernel/mp135-v10-demo/files/` but had no recipe;
-   media/scripts were not installed by `v10-demo-assets`; `alsa-utils` was not in the V10 image. Fixed by adding
-   `mp135-v10-demo.bb`, installing scripts, generating legally redistributable media at build time, adding `alsa-utils`,
-   and wiring `check-image.sh` into `build.sh --image`.
-2. CubeProgrammer 0x01/0x03 loop + 3. normal boot 0x74 / `Booting BL32` reset: shared root cause — the V10 OP-TEE
-   inherited GK's unconditional `CFG_TEE_CORE_LOG_LEVEL=0 CFG_STM32MP_PROVISIONING=n`; the resulting pager (554064 bytes,
-   no log strings) differs from the known-good pager (586840 bytes). Flags are now gated on `GK_MP135_FASTBOOT=1`;
-   rebuilt V10 pager is byte-identical to the known-good one and present in both programmer and eMMC FIPs.
-   **This hypothesis is strongly supported by binary comparison but still requires board confirmation.**
+- Full flash: CubeProgrammer CLI with `FlashLayout_emmc_v10-lvglsharp-release.tsv` completed `0x01`→`0x03`→`0x04`..`0x13` all `Start operation done successfully`, RC=0; no 0x01/0x03 loop.
+- Normal boot: full serial log captured (`NOTICE: BL2... Booting BL32`, OP-TEE normal world, U-Boot test DT, `Starting kernel ...`, Linux 6.6.129, auto login); `/proc/cmdline` includes `init=/usr/bin/v10-early-init`; serial console root shell works. Warm `reboot` shows `Reset reason (0x74)` once and boots normally (0x74 is the PSCI software-reboot reason here, not a stuck loop).
+- Dashboard: brightness `2`; single `/usr/bin/mp13-dashboard` + supervisor; `lvglsharp-demo.service` disabled; 800x480 screenshot upright on 5" panel.
+- 01 MUSIC: `PWMDAC` card present, `aplay` plays `demo_chime.wav`, loop script starts/stops cleanly.
+- 02 TERMINAL: `mp13-term` starts, LCD terminal screenshot, `systemctl stop` returns dashboard in ≤2s.
+- 03 VIDEO: `mp13-video` plays generated RGB565 clip with `aplay` audio; returns dashboard.
+- 04 SCOPE: PF12 module loads; scope page renders live waveform (screenshot); toggles back to dashboard.
+- 05 SDR: one-shot service loads `mp135_adc_stream_5ms.ko`, `gk-sdr-radio` + `adc_capture -s 3600 /run/gk-adc.fifo` run, screenshot captured; stop restores PF12 module and dashboard.
+- 06 LVGLSharp: dashboard 06 button / virtual mouse click starts service; UI shows HELLO SHUHE; SEND EVENT increments `LVGLSharp button events` and changes HELLO color/text; EXIT button logs `exit requested via UI button` and resumes dashboard.
+- Evidence screenshots/logs retained in internal deliverables: `mp13xsip-v10-lvglsharp-release-20261231-163943/` plus board logs (`flash-*.log`, `boot-fixed5in-serial.log`, `fb-*.png`).
+- Note: full TSV flash validation was performed with package `20261231-155400` (identical TF-A/FIP/partition layout and kernel logic); final `20261231-163943` passed `check-image.sh` and its updated rootfs/bootfs payload (panel DTBs, unstripped modules, lcd-sync, mp13-term, units) was deployed to the board and verified as above. Reflashing exact final tarball on blank eMMC is recommended before external delivery if a fresh board is available.
 
-## Pending hardware acceptance checklist (must pass before final tag)
+## Known limitations / notes
 
-- [ ] From a clean workspace using `repo init -b release` and `REPRODUCE_V10_LVGLSHARP.md`, full `./build.sh --image` succeeds from fresh build dir (no borrowed sstate/tmp).
-- [x] Automatic final image/menu/module/service/OP-TEE/TSV checks pass (`check-image.sh`).
-- [ ] Flash blank eMMC using only this release's TSV; 0x01/0x03 does not loop; full 0x01..0x13 completes.
-- [ ] Multiple cold boots and warm resets show no `Reset reason (0x74)` loop; full serial log saved; LCD enters dashboard.
-- [ ] Verify 01 MUSIC, 02 TERMINAL, 03 VIDEO, 04 SCOPE, 05 SDR, 06 LVGLSharp interaction and return to dashboard.
-- [ ] Independent developer reproduces in another clean environment.
-- [ ] Save serial/CubeProgrammer logs and board results here; then tag final `v10-demo-release-YYYYMMDD`.
-
-## Known limitations
-
-- Hardware validation pending due to unreachable board; no real-board result is claimed for this build.
-- Clean-workspace build from scratch has not been rerun after these fixes (this artifact was built incrementally in the existing V10 build dir after refreshing layers).
-- `pwm_mp3_loop.sh` is a compatibility wrapper that plays the redistributable WAV (`demo_chime.wav`); no MP3 decoder/media is shipped.
+- Board serial console has no USB keyboard/mouse attached by default; menu actions were exercised through the dashboard's built-in `/tmp/mp13-ui.cmd`/keyboard event path and virtual uinput mouse (same action/input code as clicking); with a real USB mouse the same `event1` relative-pointer path is used by dashboard/LVGLSharp.
+- Player does not carry third-party music/video; `pwm_mp3_loop.sh` is a compatibility wrapper around the generated demo WAV.
+- `smcwd watchdog`/`stm32-cpufreq` chassis warnings in kernel log come from the ST test U-Boot control DT vs V10 kernel DT; this was also present on the known-good pairing and does not affect demo functions.

@@ -37,16 +37,17 @@
 		 * Panel profile carried in DTB so one rootfs works with multiple
 		 * 800x480 RGB panels. Both 7in and 5in share the 5in timing below.
 		 * Orientation is applied in LTDC hardware from v10,ltdc-rotation:
+		 *   5in (current default small panel): 0x01 (ROTATE_0), touch normal
 		 *   7in: 0x21 (ROTATE_0 | REFLECT_Y), touch Y inverted
-		 *   5in: 0x01 (ROTATE_0), touch normal
 		 * Software flip properties stay 0 (apps draw in normal orientation).
-		 * See board-dts README for the 5in DTB overrides.
+		 * Run `lcd-sync 7` (or set /etc/lcd.conf) and reboot for the 7in panel.
+		 * The panel-7.dtb rootfs asset carries the 7in /chosen overrides.
 		 */
 		v10,panel-flip-x = <0>;
 		v10,panel-flip-y = <0>;
 		v10,panel-invert-x = <0>;
-		v10,panel-invert-y = <1>;
-		v10,ltdc-rotation = <0x21>;
+		v10,panel-invert-y = <0>;
+		v10,ltdc-rotation = <0x01>;
 		#address-cells = <1>;
 		#size-cells = <1>;
 		ranges;

@@ -6,7 +6,7 @@
 
 ## 0. 一句话目标
 
-从 GitHub 上的 `oe-manifest`（`shuhe-dev` 分支）**全新 repo init/sync** 一份工作区，不改动任何已有旧工作区；**不要求新电脑预先有 downloads 缓存**——没有时由 bitbake 自动联网下载到新 build 的 `downloads/`；如果已有下载缓存，只允许复用 `downloads`（不能复用别人的 sstate-cache / tmp-glibc / 编译产物 / layer 拷贝），用标准 Yocto 流程完成：
+从 GitHub 上的 `oe-manifest`（`release` 固定版本分支；日常开发用 `develop`，`shuhe-dev` 兼容保留）**全新 repo init/sync** 一份工作区，不改动任何已有旧工作区；**不要求新电脑预先有 downloads 缓存**——没有时由 bitbake 自动联网下载到新 build 的 `downloads/`；如果已有下载缓存，只允许复用 `downloads`（不能复用别人的 sstate-cache / tmp-glibc / 编译产物 / layer 拷贝），用标准 Yocto 流程完成：
 
 1. 安装自建板级层 `meta-mp135`（V10/GK machine 在这里，**不在**标准 `meta-st` 里）和 LVGLSharp 应用层 `meta-lvglsharp`；
 2. 在 V10 的构建目录 `build-container` 里 `bitbake lvglsharp-demo`，生成 `/opt/lvglsharp-demo` 的 .deb；
@@ -65,7 +65,8 @@ sudo apt-get install -y \
   chrpath diffstat lz4 gawk git git-lfs texinfo gcc-multilib build-essential \
   socat cpio unzip python3 python3-pip python3-git python3-jinja2 xz-utils \
   debianutils iputils-ping libegl1-mesa libsdl1.2-dev zstd file \
-  bsdmainutils curl wget ca-certificates openssh-client libicu-dev locales libacl1
+  bsdmainutils curl wget ca-certificates openssh-client libicu-dev locales libacl1 \
+  e2fsprogs device-tree-compiler python3-pexpect python3-subunit
 sudo locale-gen en_US.UTF-8 2>/dev/null || true
 ```
 
@@ -81,8 +82,10 @@ if ! command -v repo >/dev/null 2>&1; then
     export PATH="$HOME/.local/bin:$PATH"
   }
 fi
-# 若 repo init 默认从 gerrit.googlesource.com 拉 repo 工具失败，可改用 GitHub 镜像：
-# export REPO_URL=https://github.com/GerritCodeReview/git-repo
+# 默认 gerrit.googlesource.com 在国内/部分网络会超时；统一先用 GitHub 镜像（可正常工作）：
+export REPO_URL=https://github.com/GerritCodeReview/git-repo
+# 若你的网络访问 github.com 需代理，请先设置 HTTPS_PROXY/ALL_PROXY；可用下面命令自检：
+# curl -fsSLI --max-time 10 https://github.com >/dev/null && echo GITHUB_OK
 ```
 
 检查环境并记录（保留输出用于最终报告）：
@@ -129,7 +132,8 @@ echo "WS=$WS"
 # 注意：不要设置 YOCTO_SSTATE_DIR / SSTATE_DIR！新构建自己从头编译
 
 # 1) 同步 manifest + 标准 Yocto 层（使用 HTTPS，无需预先配置 GitHub SSH key）
-repo init -u https://github.com/stm32mp9527/oe-manifest.git -b shuhe-dev -m default.xml   # 正式演示/交付可用 -b release（固定子仓库 SHA）
+export REPO_URL="${REPO_URL:-https://github.com/GerritCodeReview/git-repo}"
+repo init -u https://github.com/stm32mp9527/oe-manifest.git -b release -m default.xml   # 固定各子仓库 SHA；日常开发可用 -b develop
 repo sync -j4 --no-clone-bundle
 # 校验标准层都同步下来（允许 repo 输出若干 warning，但目录必须存在）
 test -d layers/openembedded-core/meta
@@ -220,6 +224,7 @@ echo "RELEASE_DIR=$RELEASE_DIR"
 - 烧录包自动生成在 `build-container/tmp-glibc/deploy/release/mp13xsip-v10-lvglsharp-release-*/`，使用其中的 `FlashLayout_emmc_v10-lvglsharp-release.tsv`：0x01/0x03 使用本次生成的 USB programmer TF-A/FIP，0x04/0x05 TF-A、0x08/0x09 FIP-A/B 都来自本次构建（FIP-B 冗余写入同一 FIP），`u-boot-env` 保持 `none`；`check-image.sh` 会逐行校验 TSV 引用的文件存在且非空。
 - 服务默认状态：`lvglsharp-demo.service` 为 `disabled`；`mp13-dashboard.service` 不进入 `basic.target.wants`（避免和 early-init supervisor 的 dashboard 双开）；`time-sync.timer` 可 enabled；仪表盘由 `/usr/bin/v10-early-init` fork 的 supervisor 拉起。
 - 背光：V10 内核 DTS（`mp13xsip-v10-adc/kernel.dts`）`default-brightness-level = <0>` 是故意的，`v10-early-init` 等 fb0 就绪后写 `/sys/class/backlight/panel-backlight/brightness=2`；如果 rootfs 缺 `v10-demo-assets`/init 不是 `v10-early-init`，屏幕会黑。
+- 屏幕方向（当前板子是 **5 寸小屏**）：模板 `kernel.dts` 的 `/chosen` 默认已是 5" profile：`v10,ltdc-rotation = <0x01>`、`v10,panel-invert-y = <0>`（LTDC 硬件 `ROTATE_0`，无上下/左右翻转）；`check-image.sh` 会检查 bootfs 默认 DTB 为 `0x01`。若换 7" 大屏：板上执行 `lcd-sync 7` 后 `reboot`（或 `LCD_SIZE=7`）；切回 5" 用 `lcd-sync 5` 后 `reboot`。`lcd-sync` 会从 `/extlinux/extlinux.conf` 的 `FDT` 自动定位当前 bootfs DTB（支持 `stm32mp135f-mp13xsip-v10-adc.dtb` 与旧 `-dmaprio.dtb`）；屏幕上下颠倒/镜像时先确认 `/sys/firmware/devicetree/base/chosen/v10,ltdc-rotation` 是否为对应屏幕的 `0x01`（5"）或 `0x21`（7"）。
 
 **完整烧录验证（有板条件时必须做一次）**：用生成的 release 目录（`RELEASE_DIR`）下的 `FlashLayout_emmc_v10-lvglsharp-release.tsv` 和配套文件，经 STM32CubeProgrammer 烧到**空白 eMMC**；从 0x01/0x03 到 0x04..0x13 必须一次完成、不出现 0x01/0x03 循环。烧完断电、恢复正常启动，连续做多次断电冷启动和热复位，串口不得出现 `Reset reason (0x74)` 循环，应进入 Linux 仪表盘。上板后检查：
 ```bash
@@ -233,7 +238,7 @@ ssh "$BOARD_HOST" 'cat /proc/cmdline; echo; cat /sys/class/backlight/panel-backl
 - `develop`：日常开发/修复；验证通过后再合入 `release`。
 - `release`：正式演示/交付；其 `default.xml` 与 `release.xml` 把全部子仓库（`meta-st-openstlinux`、`meta-st-stm32mp`、`openembedded-core`、`meta-openembedded`、`bitbake`、`meta-st-*`）固定到具体 commit（不再跟随分支浮动），`oe-manifest` 自身由 release commit/tag 固定。
 - `shuhe-dev` 保留与 `develop` 同步，兼容旧文档/旧命令。
-- 首个候选记录见仓库根 `RELEASE_V10.md`：`v10-demo-release-20261230-rc1`（离线构建+自动检查通过；实板验收待板卡可达后完成，再打正式 `v10-demo-release-YYYYMMDD` 标签）。归档包含 `mp13xsip-v10-lvglsharp-release-*.tar.gz`、包内 `SHA256SUMS`、构建日志、`check-image.sh` 日志与 `ARTIFACTS.sha256`。
+- 当前正式版本记录见仓库根 `RELEASE_V10.md`：`v10-demo-release-20261231`（离线构建/检查通过，V10 5 寸小屏实板已验证烧录、启动、六个演示功能与 LVGLSharp 鼠标交互/退出返回；旧 `20261230-rc1` 已废弃）。归档包含 `mp13xsip-v10-lvglsharp-release-20261231-163943.tar.gz`、包内 `SHA256SUMS`、构建日志、`check-image.log` 与 `ARTIFACTS.sha256`。
 - 每个通过验收的正式 release 在 GitHub 打独立版本标签（如 `v10-demo-release-YYYYMMDD`），并保留锁定清单、完整烧录包、SHA256、构建日志、串口/上板测试日志和已知限制；保留上一稳定版便于回退。
 
 ## 5. 阶段 B：部署到 V10 板（仅在本机能 ssh 到板子时执行）
@@ -320,6 +325,8 @@ BOARD_HOST="$BOARD_HOST" "$SCRIPTS/capture.sh" ./fb.png
 | 板上还是旧看板/登录提示 | 默认应回到仪表盘；点仪表盘右上角 `06 LVGLSharp`（或 `systemctl start lvglsharp-demo.service`）。确认 `/opt/lvglsharp-demo/lvglsharp-demo` 存在、`systemctl status lvglsharp-demo` 无错误、`journalctl -u lvglsharp-demo -n 50` |
 | 板子不可达 | 板子只接在局域网/串口上；不要改网卡/路由；跳过部署并报告阶段 A 的 deb 路径 |
 | 抓屏黑/花屏 | 确认 `/dev/fb0` 是 800×480 16bpp RGB565；查看 `dmesg | tail` 和服务日志；不要把 Weston/DRM-only 板当 fbdev |
+| 屏幕上下颠倒/左右镜像（5" 小屏） | 默认 DTB 必须为 5" profile：`v10,ltdc-rotation = <0x01>`、`v10,panel-invert-y = <0>`。旧 DTB/7" profile 是 `0x21`/invert-y=1；运行 `lcd-sync 5` 后 `reboot`，并确认 `dmesg | grep "panel hardware rotation"` 显示 `0x1`；不要在模板外手改 DTB |
+| 音乐/视频无声、ADC 模块加载报 `module has no symbols (stripped?)` | 模块必须由 `mp135-v10-demo.bb` 安装且 `INHIBIT_PACKAGE_STRIP=1`（模块在 `/root` 不在 `/lib/modules`，被 strip 会丢 `.symtab`）；重编完整镜像并用 `check-image.sh` 确认模块有 `.symtab` |
 | 01 MUSIC/03 VIDEO 没声音或没画面 | 确认 `alsa-utils`、`v10-demo-assets`（生成的 `/root/demo_chime.wav`、`/root/video.rgb565`、`/root/video.wav`、脚本）在 rootfs；`mp13-video-play.sh` 调用 `/usr/bin/mp13-video`；运行 `check-image.sh` 看缺哪项 |
 | 04 SCOPE/05 SDR 打不开 | 确认 `mp135-v10-demo` 包在镜像里且有 `/root/mp135_pf12_wave_smp.ko`、`/root/adc/mp135_adc_stream_5ms.ko`、`/root/adc/adc_capture`；模块必须与本次内核同一次构建以匹配 vermagic |
 | CubeProgrammer 在 0x01/0x03 之间循环 | 确认 release 目录/TSV 来自本次新镜像，0x01 TF-A 与 0x03 FIP 是 `*-optee-programmer-usb.*`；OP-TEE 不能带 GK 的 `CFG_TEE_CORE_LOG_LEVEL=0 CFG_STM32MP_PROVISIONING=n`（会让 BL32 在编程模式也卡住）。刷新模板重编并用 `check-image.sh` 确认 FIP 保留默认 OP-TEE 配置 |

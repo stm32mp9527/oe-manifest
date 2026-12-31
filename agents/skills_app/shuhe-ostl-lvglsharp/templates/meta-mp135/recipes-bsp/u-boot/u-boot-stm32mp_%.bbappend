@@ -26,9 +26,19 @@ do_configure:prepend() {
         return 0
     fi
 
-    install -m 0644 "${MP135_BOARD_DIR}/u-boot.dts"  "${S}/arch/arm/dts/${MP135_DTS}.dts"
-    # U-Boot 的 Kbuild 会按 <dts>-u-boot.dtsi 自动合并 overlay
-    install -m 0644 "${MP135_BOARD_DIR}/u-boot.dtsi" "${S}/arch/arm/dts/${MP135_DTS}-u-boot.dtsi"
+    # V10: keep U-Boot on ST's test control DTB (compatible st,stm32mp135f-test).
+    # The V10 kernel DTS-derived u-boot.dts breaks U-Boot at BL33 entry on the
+    # current r3.1 stack (BL2/OP-TEE finish, then watchdog 0x74 loop); the
+    # stock test DTB is the proven pairing used by the validated V10 FIP.
+    # Kernel/TF-A/OP-TEE still use the board V10 DTS from their own recipes.
+    if [ "${MP135_DTS_DIR}" = "mp13xsip-v10-adc" ] || [ "${MP135_DTS_DIR}" = "mp13xsip-v10" ]; then
+        install -m 0644 "${S}/arch/arm/dts/stm32mp135f-test.dts"         "${S}/arch/arm/dts/${MP135_DTS}.dts"
+        install -m 0644 "${S}/arch/arm/dts/stm32mp135f-test-u-boot.dtsi" "${S}/arch/arm/dts/${MP135_DTS}-u-boot.dtsi"
+    else
+        install -m 0644 "${MP135_BOARD_DIR}/u-boot.dts"  "${S}/arch/arm/dts/${MP135_DTS}.dts"
+        # U-Boot 的 Kbuild 会按 <dts>-u-boot.dtsi 自动合并 overlay
+        install -m 0644 "${MP135_BOARD_DIR}/u-boot.dtsi" "${S}/arch/arm/dts/${MP135_DTS}-u-boot.dtsi"
+    fi
 
     # 板级 defconfig 片段：带 BEGIN/END 标记，重复构建/切换板子都不会累积。
     # 不用 SRC_URI 的 .cfg 片段是因为 ST 的 do_generate_defconfig 只合并 fastboot 的 *.fb_cfg。

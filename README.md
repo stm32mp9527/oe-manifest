@@ -20,7 +20,7 @@ repo sync -j8
 sh .repo/manifests/agents/setup.sh
 cd .repo/manifests/agents/skills_app/shuhe-ostl-lvglsharp/templates/scripts
 ./bootstrap-dotnet.sh # 全新电脑首次安装 .NET 10 SDK 到 $HOME/.dotnet（build.sh 也会自动检查）
-./install-layer.sh    # 自动从 skill 模板安装 layers/meta-mp135 + meta-lvglsharp，创建 build-container
+./install-layer.sh    # 自动从 skill 模板安装 layers/meta-mp135 + meta-lvglsharp，创建 build-container（默认 5" 小屏 profile）
 ./build.sh            # 新电脑无需 downloads：自动联网下载；若复用旧缓存只允许 downloads（export YOCTO_DL_DIR=...）
 ./build.sh --image    # 完整 V10 演示镜像；结束后自动生成自包含 release 烧录目录并跑 check-image.sh 离线验收
 # 在能 ssh 到板子的机器上（BOARD_HOST 必填）：

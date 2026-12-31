@@ -69,7 +69,8 @@ description: |
     GK 的 `CFG_TEE_CORE_LOG_LEVEL=0 CFG_STM32MP_PROVISIONING=n` 只能在 `GK_MP135_FASTBOOT=1`
     时生效。V10 误用 GK 配置会导致程序员模式（CubeProgrammer 0x01/0x03 循环）和正常启动
     （`Booting BL32` 后 `Reset reason (0x74)`）都反复复位；`check-image.sh` 会校验 FIP 的 OP-TEE 配置。
-15. **发布流程**：`develop` 用于日常开发，`release` 分支的 `default.xml` 固定所有子仓库 SHA
+15. **V10 实板启动与 5" 小屏默认（2026-12-31 实板验证）**：U-Boot/FIP 的 HW_CONFIG 使用 ST `stm32mp135f-test` DTB（recipe 已处理；不要用 kernel 派生的 V10 `u-boot.dts` 编 FIP，否则 BL33 后 `0x74` 复位循环导致烧录 0x01/0x03 循环）；`mp135-v10-demo.bb` 必须 `INHIBIT_PACKAGE_STRIP=1` 保留 `/root/*.ko` 符号表；V10 当前小屏为 5"，`kernel.dts` 默认 `v10,ltdc-rotation=<0x01>`、`invert-y=0`，换 7" 用 `lcd-sync 7 && reboot`，切回 5" 用 `lcd-sync 5 && reboot`。
+16. **发布流程**：`develop` 用于日常开发，`release` 分支的 `default.xml` 固定所有子仓库 SHA
     （另见 `release.xml`）；`build.sh --image` 会自动 `package-release.sh` 生成自包含烧录目录并运行
     `check-image.sh` 离线验收。实板空白 eMMC 烧录验收通过后再打独立 `v10-demo-release-*` 标签。
 
